@@ -1,0 +1,80 @@
+// 데이터 접근 — night_market 스키마 (src/supabase.js 의 db.schema 설정)
+// 돈이 움직이는 일은 전부 서버 함수(RPC)로만 한다. 화면은 표를 직접 고치지 않는다.
+import { supabase } from './supabase.js';
+
+export class AppError extends Error {
+  constructor(err) {
+    super(err?.message || '요청을 처리하지 못했습니다.');
+    this.hint = err?.hint || '';
+    this.code = err?.code || '';
+    this.details = err?.details || '';
+  }
+}
+
+async function call(name, args = {}) {
+  const { data, error } = await supabase.rpc(name, args);
+  if (error) throw new AppError(error);
+  return data;
+}
+
+export const api = {
+  // 메뉴판(부스·메뉴)은 로그인하지 않아도 읽는다.
+  async board() {
+    const { data, error } = await supabase
+      .from('booths')
+      .select('id,name,tagline,color,open,sort,menus(id,name,price,sold_out,sort)')
+      .order('sort', { ascending: true });
+    if (error) throw new AppError(error);
+    return (data || []).map((b) => ({
+      ...b,
+      menus: (b.menus || []).slice().sort((a, c) => a.sort - c.sort || a.id - c.id),
+    }));
+  },
+
+  summary: () => call('market_summary'),
+  me: () => call('me'),
+  bindAccount: () => call('bind_my_account'),
+  claimAdmin: (name) => call('claim_admin', { p_name: name || null }),
+
+  roster: () => call('roster'),
+  history: (id) => call('participant_history', { p_participant_id: id }),
+  recentCharges: (limit = 20) => call('recent_charges', { p_limit: limit }),
+  recentOrders: (boothId = null, limit = 20) => call('recent_orders', { p_booth_id: boothId, p_limit: limit }),
+
+  wallet: () => call('my_wallet'),
+  linkWallet: (name, grade) => call('link_my_wallet', { p_name: name, p_grade: grade ?? null }),
+
+  charge: (participantId, amount, method, note) =>
+    call('process_charge', { p_participant_id: participantId, p_amount: amount, p_method: method, p_note: note || null }),
+  cancelCharge: (chargeId, reason) => call('cancel_charge', { p_charge_id: chargeId, p_reason: reason || null }),
+
+  pay: (boothId, participantId, items, note) =>
+    call('process_payment', { p_booth_id: boothId, p_participant_id: participantId, p_items: items, p_note: note || null }),
+  cancelOrder: (orderId, reason) => call('cancel_order', { p_order_id: orderId, p_reason: reason || null }),
+
+  addParticipant: (name, grade, kind = 'student', email = null) =>
+    call('add_participant', { p_name: name, p_grade: grade ?? null, p_kind: kind, p_email: email }),
+  importParticipants: (rows) => call('import_participants', { p_rows: rows }),
+
+  admin: () => call('admin_overview'),
+
+  saveBooth: (row) => call('save_booth', {
+    p_id: row.id ?? null, p_name: row.name, p_tagline: row.tagline ?? null,
+    p_color: row.color || 'cyan', p_open: row.open !== false, p_sort: row.sort ?? null,
+  }),
+  saveMenu: (row) => call('save_menu', {
+    p_id: row.id ?? null, p_booth_id: row.booth_id ?? null, p_name: row.name ?? null,
+    p_price: row.price ?? null, p_sold_out: Boolean(row.sold_out), p_sort: row.sort ?? null,
+  }),
+  setSoldOut: (menuId, soldOut) => call('set_sold_out', { p_menu_id: menuId, p_sold_out: Boolean(soldOut) }),
+  deleteMenu: (menuId) => call('delete_menu', { p_menu_id: menuId }),
+  deleteBooth: (boothId) => call('delete_booth', { p_booth_id: boothId }),
+  seedBooths: (booths) => call('seed_booths', { p_booths: booths }),
+
+  saveStaff: (email, name, role) => call('save_staff', { p_email: email, p_name: name || null, p_role: role || 'operator' }),
+  removeStaff: (id) => call('remove_staff', { p_id: id }),
+  saveBoothStaff: (boothId, email, name) => call('save_booth_staff', { p_booth_id: boothId, p_email: email, p_name: name || null }),
+  removeBoothStaff: (id) => call('remove_booth_staff', { p_id: id }),
+
+  resetEvent: (confirmText) => call('reset_event', { p_confirm: confirmText }),
+};
