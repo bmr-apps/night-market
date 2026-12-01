@@ -403,18 +403,40 @@ function bind() {
   rootEl.addEventListener('click', onRootClick);
 }
 
+// 쉼표로 나누되 따옴표 안의 쉼표는 글자로 본다(구글 시트에서 그대로 붙여넣은 줄)
+function splitCsvLine(line) {
+  const out = [];
+  let cur = '';
+  let quoted = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const c = line[i];
+    if (quoted) {
+      if (c === '"') {
+        if (line[i + 1] === '"') { cur += '"'; i += 1; } else quoted = false;
+      } else cur += c;
+    } else if (c === '"') quoted = true;
+    else if (c === ',' || c === '\t') { out.push(cur); cur = ''; }
+    else cur += c;
+  }
+  out.push(cur);
+  return out;
+}
+
 function parseRows(text) {
   const out = [];
   for (const raw of String(text || '').split(/\r?\n/)) {
     const line = raw.trim();
     if (!line) continue;
-    const [first, second] = line.split(/[,\t]/);
+    const [first, second] = splitCsvLine(line);
     const head = (first || '').trim();
     if (!head) continue;
     const m = head.match(/^(\d{1,2})\s*[.\-]?\s*(.+)$/);
     const gradeNum = m && Number(m[1]) >= 1 && Number(m[1]) <= 12 ? Number(m[1]) : null;
-    const name = (m ? m[2] : head).trim();
+    const name = (m ? m[2] : head).trim().replace(/^["']|["']$/g, '');
     if (!name) continue;
+    // 시트의 머리글·합계 줄은 사람이 아니다
+    if (/^(학년|이름|합계|총|잔액|메뉴|가격)/.test(name) || name.includes('/')) continue;
+    if (/^[ㅇxX\-\s]+$/.test(name)) continue;
     const amount = second ? parseAmount(second) : 0;
     out.push({ name, grade: gradeNum, amount: amount > 0 ? amount : undefined });
   }
