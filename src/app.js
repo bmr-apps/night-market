@@ -18,6 +18,10 @@ export const S = {
   adminSection: 'people',
   adminGrade: 0,
   adminQuery: '',
+  seasons: null,           // 시즌 목록(관리자)
+  activeSeasonId: null,    // 지금 열려 있는 시즌 id
+  adminSeasonId: null,     // 통계·관리에서 보고 있는 시즌 (null = 지금 열려 있는 시즌)
+  overviewKey: null,       // S.overview 가 어느 시즌 것인지
   images: new Map(),   // 메뉴 id → data URL (사진은 한 번만 받아 둔다)
   bootError: '',
 };
@@ -70,8 +74,32 @@ export async function loadWallet() {
 }
 
 export async function loadOverview(force = false) {
-  if (S.overview && !force) return S.overview;
-  S.overview = await api.admin();
+  const key = S.adminSeasonId == null ? 'active' : String(S.adminSeasonId);
+  if (S.overview && S.overviewKey === key && !force) return S.overview;
+  S.overview = await api.admin(S.adminSeasonId);
+  S.overviewKey = key;
+  return S.overview;
+}
+
+// 시즌 목록(관리자). 보던 시즌이 사라졌으면 지금 열린 시즌으로 돌린다.
+export async function loadSeasons(force = false) {
+  if (S.seasons && !force) return S.seasons;
+  const res = await api.seasons();
+  S.seasons = res?.seasons || [];
+  S.activeSeasonId = res?.active_season_id ?? null;
+  if (S.adminSeasonId != null && !S.seasons.some((s) => Number(s.id) === Number(S.adminSeasonId))) {
+    S.adminSeasonId = null;
+    S.overviewKey = null;
+  }
+  return S.seasons;
+}
+
+// 통계·관리에서 보는 시즌 바꾸기 (null = 지금 열려 있는 시즌)
+export async function pickAdminSeason(seasonId) {
+  S.adminSeasonId = seasonId == null || Number(seasonId) === Number(S.activeSeasonId) ? null : Number(seasonId);
+  S.overviewKey = null;
+  S.overview = null;
+  await loadOverview(true);
   return S.overview;
 }
 
@@ -88,6 +116,7 @@ export async function loadChargeRecent() {
 export function resetEventState() {
   S.roster = null;
   S.overview = null;
+  S.overviewKey = null;
   S.wallet = null;
   S.posRecent = null;
   S.chargeRecent = null;

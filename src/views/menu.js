@@ -97,7 +97,7 @@ export function render(root) {
   root.innerHTML = `<div class="stack">
     <section class="hero">
       <div class="hero-copy">
-        <span class="eyebrow">2026 · 별무리 야시장</span>
+        <span class="eyebrow">${esc(sum?.season?.name || '2026 · 별무리 야시장')}</span>
         <h1>${esc(sum?.title || '별무리 야시장')}</h1>
         <p class="lead">${esc(sum?.note || '부스에서 메뉴를 고르고, 그 자리에서 바로 결제하세요. 잔액이 모자라면 결제되지 않습니다 — 외상 없이 깔끔하게.')}</p>
         <div class="row">
@@ -130,6 +130,7 @@ export function render(root) {
     <section>
       <div class="card-head">
         <h2 class="grow">부스 메뉴판</h2>
+        ${sum?.season?.name ? `<span class="badge yellow">${esc(sum.season.name)}</span>` : ''}
         <span class="chip soft">${S.board.length}개 부스</span>
         <span class="tiny muted">부스를 누르면 메뉴 전체가 보입니다</span>
       </div>

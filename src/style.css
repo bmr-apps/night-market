@@ -72,6 +72,18 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .chip.coral { background: var(--coral); }
 .chip.purple { background: var(--purple); color: #fff; }
 .chip.soft { background: #efeadb; }
+.chip.season { background: #efeadb; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; }
+.chip.season::before { content: '🏮'; }
+
+/* 시즌 고르기 줄 (통계·관리 상단) */
+.season-bar {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  border: var(--line); border-left-width: 8px; border-left-color: var(--yellow);
+  background: #fffbe6; padding: 10px 12px;
+}
+.season-bar .field.inline select { min-width: 180px; }
+.season-bar.readonly { border-left-color: #b9b2a0; background: #f1eee5; }
+td.muted-row { color: #6b6b6b; }
 
 /* ── 단추 ─────────────────────────────────────────────── */
 .btn {
@@ -390,6 +402,7 @@ tfoot td { font-weight: 900; background: #fbf9f2; border-top: var(--line); }
   .tabs button { padding: 7px 11px; font-size: 13px; }
   .mark svg { width: 36px; height: 36px; }
   .who .chip { display: none; }
+  .chip.season { max-width: 46vw; font-size: 11px; padding: 3px 7px; }
   .wrap { padding-top: 14px; }
   .cart-line { grid-template-columns: 1fr auto; }
   .cart-line .lt { grid-column: 1 / -1; text-align: right; }

@@ -68,7 +68,17 @@ export const api = {
     p_kind: row.kind ?? null, p_email: row.email ?? null,
   }),
 
-  admin: () => call('admin_overview'),
+  admin: (seasonId = null) => call('admin_overview', { p_season_id: seasonId ?? null }),
+
+  // 시즌(회차) — 지난 시즌은 조회·CSV만, 새 시즌은 빈 장부로 시작
+  seasons: () => call('admin_list_seasons'),
+  createSeason: (name, copyMembers = true, copyBooths = false, copyMenus = false) =>
+    call('admin_create_season', {
+      p_name: name, p_copy_members: Boolean(copyMembers),
+      p_copy_booths: Boolean(copyBooths), p_copy_menus: Boolean(copyMenus),
+    }),
+  switchSeason: (seasonId) => call('admin_switch_season', { p_season_id: seasonId }),
+  renameSeason: (seasonId, name) => call('admin_rename_season', { p_season_id: seasonId, p_name: name }),
 
   saveBooth: (row) => call('save_booth', {
     p_id: row.id ?? null, p_name: row.name, p_tagline: row.tagline ?? null,

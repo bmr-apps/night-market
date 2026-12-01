@@ -55,6 +55,18 @@ function renderWho() {
   out.hidden = false;
 }
 
+// 상단에 지금 열려 있는 시즌 이름 (예: 2026-2학기 야시장) — 손님도 본다.
+function renderSeasonChip() {
+  const chip = document.getElementById('season-chip');
+  if (!chip) return;
+  const season = S.summary?.season || S.me?.season || null;
+  const name = season?.name || '';
+  if (!name) { chip.hidden = true; return; }
+  chip.textContent = name;
+  chip.title = '지금 열려 있는 야시장 시즌';
+  chip.hidden = false;
+}
+
 function renderView() {
   const host = document.createElement('div');
   host.className = 'view';
@@ -66,6 +78,7 @@ function renderView() {
   }
   renderTabs();
   renderWho();
+  renderSeasonChip();
 }
 
 async function ensure(view, force = false) {
@@ -108,6 +121,7 @@ document.getElementById('logout-btn')?.addEventListener('click', async () => {
 
 window.addEventListener('nm:login', () => loginWithGoogle());
 window.addEventListener('nm:go', (e) => go(e.detail));
+window.addEventListener('nm:season', renderSeasonChip);
 
 onUserChange(async () => {
   await loadMe();
@@ -144,7 +158,8 @@ setInterval(async () => {
   try {
     await loadSummary();
     if (S.view === 'menu') renderView();
-    else if (S.view === 'admin' && S.overview) { /* 관리 화면은 새로고침 버튼으로 */ }
+    else renderSeasonChip();
+    if (S.view === 'admin' && S.overview) { /* 관리 화면은 새로고침 버튼으로 */ }
   } catch { /* 조용히 넘어감 */ }
 }, 45000);
 

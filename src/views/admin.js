@@ -1,5 +1,5 @@
 // 통계 & 관리 — 정산 요약, 참여자, 부스·메뉴, 매출, 운영자, 도구
-import { S, canAdmin, loadOverview, loadBoard, loadSummary, loadRoster, resetEventState, loadMenuImage, forgetMenuImage } from '../app.js';
+import { S, canAdmin, loadOverview, loadSeasons, pickAdminSeason, loadBoard, loadSummary, loadRoster, resetEventState, loadMenuImage, forgetMenuImage } from '../app.js';
 import { api } from '../api.js';
 import { SAMPLE_BOOTHS } from '../sample.js';
 import {
@@ -10,14 +10,19 @@ import {
 let rootEl = null;
 let q = '';
 let grade = 0;   // 0 = 전체, 숫자 = 그 학년, 'teacher' | 'general'
+let readOnly = false;   // 보관된 시즌을 보고 있는가
 
 const SECTIONS = [
   ['people', '참여자'],
   ['booths', '부스·메뉴'],
   ['sales', '매출'],
   ['staff', '운영자'],
+  ['seasons', '시즌'],
   ['tools', '도구'],
 ];
+
+// 보관된 시즌에서는 조회·CSV만 — 고칠 수 있는 탭은 숨긴다.
+const READONLY_SECTIONS = ['people', 'sales', 'seasons'];
 
 export function render(root) {
   rootEl = root;
@@ -25,9 +30,9 @@ export function render(root) {
     rootEl.innerHTML = `<div class="empty"><b>관리자만 볼 수 있습니다</b>이 앱의 관리자 명부에 이메일이 등록되면 열립니다.</div>`;
     return;
   }
-  if (!S.overview) {
+  if (!S.overview || !S.seasons) {
     rootEl.innerHTML = '<p class="smalltext muted">통계를 불러오는 중…</p>';
-    loadOverview(true).then(paint).catch((err) => {
+    Promise.all([loadSeasons(true), loadOverview(true)]).then(paint).catch((err) => {
       rootEl.innerHTML = `<div class="empty"><b>통계를 불러오지 못했습니다</b>${esc(err.message)}</div>`;
     });
     return;
@@ -36,7 +41,7 @@ export function render(root) {
 }
 
 async function refresh() {
-  await Promise.all([loadOverview(true), loadBoard(), loadSummary(), loadRoster(true).catch(() => {})]);
+  await Promise.all([loadSeasons(true), loadOverview(true), loadBoard(), loadSummary(), loadRoster(true).catch(() => {})]);
   paint();
 }
 
@@ -44,6 +49,10 @@ function onRootClick(e) {
   const go = e.target.closest('[data-sec]')?.dataset.sec;
   if (go) { S.adminSection = go; paint(); return; }
   if (e.target.closest('[data-refresh]')) { busy(e.target.closest('[data-refresh]'), refresh); return; }
+  const seasonView = e.target.closest('[data-season-view]');
+  if (seasonView) { viewSeason(Number(seasonView.dataset.seasonView)).catch((err) => toast(err.message, 'bad')); return; }
+  const seasonOpen = e.target.closest('[data-season-open]');
+  if (seasonOpen) { openSeason(Number(seasonOpen.dataset.seasonOpen), seasonOpen); return; }
   const csv = e.target.closest('[data-csv]');
   if (csv) { exportParticipants(); return; }
   const edit = e.target.closest('[data-menu-edit]');
@@ -71,13 +80,19 @@ function paint() {
   if (!o) return;
   const t = o.totals;
   const diff = Number(t.diff);
+  const season = o.season || { name: '지금 시즌' };
+  readOnly = season.is_active === false;
+  const sections = readOnly ? SECTIONS.filter(([k]) => READONLY_SECTIONS.includes(k)) : SECTIONS;
+  if (!sections.some(([k]) => k === S.adminSection)) S.adminSection = 'people';
   const section = S.adminSection;
 
   rootEl.innerHTML = `<div class="stack">
     <div class="row between">
-      <div class="section-title"><h1>통계 &amp; 관리</h1><span class="muted">관리자 화면 · 돈은 여기서만 움직입니다</span></div>
+      <div class="section-title"><h1>통계 &amp; 관리</h1><span class="muted">${esc(season.name)} · 돈은 여기서만 움직입니다</span></div>
       <button type="button" class="btn small ghost" data-refresh>새로고침</button>
     </div>
+
+    ${seasonBar(season)}
 
     <section class="kpis" aria-label="정산 요약">
       <div class="kpi cyan"><div class="label">총 충전</div><div class="value num">${won(t.charged)}</div></div>
@@ -92,7 +107,7 @@ function paint() {
         <span class="tiny muted">총 충전 − 총 사용 = 남은 잔액 합 (${num(t.participants)}명 · 잔액 있는 사람 ${num(t.with_money)}명 · 취소된 주문 ${num(t.canceled_orders)}건)</span>
       </div>
       <div class="seg" role="tablist" aria-label="관리 항목">
-        ${SECTIONS.map(([k, label]) => `<button type="button" role="tab" data-sec="${k}" aria-pressed="${section === k}">${label}</button>`).join('')}
+        ${sections.map(([k, label]) => `<button type="button" role="tab" data-sec="${k}" aria-pressed="${section === k}">${label}</button>`).join('')}
       </div>
     </div>
 
@@ -100,6 +115,7 @@ function paint() {
     ${section === 'booths' ? boothsSection() : ''}
     ${section === 'sales' ? salesSection(o) : ''}
     ${section === 'staff' ? staffSection(o) : ''}
+    ${section === 'seasons' ? seasonsSection(o) : ''}
     ${section === 'tools' ? toolsSection() : ''}
   </div>`;
 
@@ -108,12 +124,118 @@ function paint() {
   bind();
 }
 
+// 시즌 고르기 상단 줄 — 지난 시즌을 골라 매출·참여자·CSV 를 그대로 본다.
+function seasonBar(season) {
+  const list = S.seasons || [];
+  const opts = list.map((s) => `<option value="${s.id}" ${Number(s.id) === Number(season.id) ? 'selected' : ''}>${esc(s.name)}${s.is_active ? ' — 지금 시즌' : ' (보관)'}</option>`).join('');
+  return `<div class="season-bar ${readOnly ? 'readonly' : ''}">
+    <span class="badge ${readOnly ? 'soft' : 'green'}">${readOnly ? '보관됨' : '현재 시즌'}</span>
+    <label class="field inline"><span class="label">시즌</span>
+      <select id="season-pick" aria-label="통계를 볼 시즌">${opts}</select></label>
+    <b class="smalltext grow">${esc(season.name)}</b>
+    ${readOnly
+      ? '<span class="badge coral">보관된 시즌 조회 중 (읽기 전용)</span><button type="button" class="btn small" data-season-current>지금 시즌으로</button>'
+      : `<span class="tiny muted">${esc(seasonRange(season))}</span>`}
+  </div>`;
+}
+
+function seasonRange(season) {
+  const from = season.created_at ? when(season.created_at) : '';
+  const to = season.closed_at ? when(season.closed_at) : '지금까지';
+  return from ? `${from} ~ ${to}` : to;
+}
+
+// 시즌 목록·이름 수정·새 시즌 열기
+function seasonsSection(o) {
+  const season = o.season || {};
+  const list = S.seasons || [];
+  const active = list.find((s) => s.is_active);
+  return `<div class="two-col">
+    <section class="card">
+      <div class="card-head"><h2 class="grow">시즌 목록</h2><span class="tiny muted">지난 시즌은 보관(읽기 전용)으로 남습니다</span></div>
+      <div class="table-wrap table-scroll"><table><thead><tr>
+        <th>시즌</th><th>상태</th><th class="num">참여자</th><th class="num">충전</th><th class="num">사용</th><th class="num">주문</th><th></th>
+      </tr></thead><tbody>${list.map((s) => `<tr class="${s.is_active ? '' : 'muted-row'}">
+        <td><b>${esc(s.name)}</b><div class="tiny muted">${esc(seasonRange(s))}</div></td>
+        <td>${s.is_active ? '<span class="badge green">현재</span>' : '<span class="badge">보관</span>'}</td>
+        <td class="num">${num(s.participants)}</td>
+        <td class="num">${won(s.charged)}</td>
+        <td class="num">${won(s.spent)}</td>
+        <td class="num">${num(s.orders)}</td>
+        <td class="num nowrap">${Number(s.id) === Number(season.id) ? '<span class="badge soft">보는 중</span>' : `<button type="button" class="btn tiny" data-season-view="${s.id}">보기</button>`}
+          ${s.is_active ? '' : `<button type="button" class="btn tiny primary" data-season-open="${s.id}">이 시즌 열기</button>`}</td>
+      </tr>`).join('')}</tbody></table></div>
+      <p class="tiny muted">‘보기’는 그 시즌의 매출·참여자·CSV 를 읽기 전용으로 봅니다. ‘이 시즌 열기’는 그 시즌을 다시 열어 충전·결제를 할 수 있게 하고, 지금 시즌은 보관으로 내립니다.</p>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2 class="grow">이름 수정</h2></div>
+      <p class="smalltext muted">지금 보고 있는 <b>${esc(season.name || '')}</b> 시즌의 이름을 바꿉니다.</p>
+      <div class="row">
+        <label class="field grow"><span class="label">시즌 이름</span>
+          <input type="text" id="season-rename" maxlength="40" value="${esc(season.name || '')}"></label>
+        <button type="button" class="btn" id="season-rename-go">저장</button>
+      </div>
+    </section>
+
+    ${readOnly ? '' : `<section class="card">
+      <div class="card-head"><h2 class="grow">새 시즌 열기</h2><span class="tiny muted">지금 시즌은 보관으로</span></div>
+      <p class="smalltext muted">새 학기(회차) 야시장을 열 때 씁니다. 지금 시즌의 장부는 그대로 보관되고, 새 시즌은 <b>빈 장부</b>로 시작합니다.</p>
+      <label class="field"><span class="label">새 시즌 이름</span>
+        <input type="text" id="season-name" maxlength="40" placeholder="예: 2027-1학기 야시장" value="${esc(suggestSeasonName(list))}"></label>
+      <label class="row smalltext"><input type="checkbox" id="season-copy-members" checked> 기존 회원 명단(지갑 이메일 포함) 가져오기 · <b>잔액 0원</b></label>
+      <label class="row smalltext"><input type="checkbox" id="season-copy-booths"> 기존 부스·메뉴 틀 가져오기 <span class="tiny muted">(부스 담당자 포함)</span></label>
+      <label class="row smalltext"><input type="checkbox" id="season-copy-menus" disabled> 메뉴 사진까지 가져오기 <span class="tiny muted">(부스 틀을 고르면 켤 수 있습니다)</span></label>
+      <div class="row"><button type="button" class="btn primary" id="season-create">새 시즌 시작</button></div>
+      <p class="tiny muted">시작하면 지금 시즌(${esc(active?.name || '')})은 바로 보관(읽기 전용)으로 내려갑니다. 이 화면은 새 시즌으로 바뀝니다.</p>
+    </section>`}
+  </div>`;
+}
+
+function suggestSeasonName(list) {
+  const last = String(list[0]?.name || '');
+  const m = last.match(/(\d{4})\D*([12])\s*학기/);
+  if (m) {
+    const y = Number(m[1]);
+    return Number(m[2]) === 1 ? `${y}-2학기 야시장` : `${y + 1}-1학기 야시장`;
+  }
+  return '';
+}
+
+async function viewSeason(id) {
+  await pickAdminSeason(id);
+  paint();
+}
+
+async function openSeason(id, btn) {
+  const season = (S.seasons || []).find((s) => Number(s.id) === Number(id));
+  if (!season) return;
+  const active = (S.seasons || []).find((s) => s.is_active);
+  const ok = await confirmAction({
+    title: '이 시즌 다시 열기',
+    body: `<p><b>${esc(season.name)}</b> 시즌을 다시 엽니다.</p>
+      <p class="smalltext muted">지금 시즌(${esc(active?.name || '')})은 보관으로 내려갑니다. 이 시즌에서는 다시 충전·결제를 할 수 있습니다.</p>`,
+    okLabel: '이 시즌 열기',
+  });
+  if (!ok) return;
+  await busy(btn, async () => {
+    try {
+      await api.switchSeason(id);
+      S.adminSeasonId = null;
+      S.overviewKey = null;
+      await refresh();
+      window.dispatchEvent(new CustomEvent('nm:season'));
+      toast(`‘${season.name}’ 시즌을 다시 열었습니다.`, 'good');
+    } catch (err) { toast(err.message, 'bad'); }
+  });
+}
+
 // ── 참여자 ───────────────────────────────────────────────
 function peopleSection(o) {
   return `<section class="card">
     <div class="card-head">
       <h2 class="grow">참여자별 현황</h2>
-      <span class="tiny muted">이메일 칸을 누르면 구분·이름·학년·내 지갑 이메일을 고칠 수 있습니다</span>
+      <span class="tiny muted">${readOnly ? '보관된 시즌입니다 — 조회와 CSV 내려받기만 됩니다' : '이메일 칸을 누르면 구분·이름·학년·내 지갑 이메일을 고칠 수 있습니다'}</span>
       <button type="button" class="btn small" data-csv>CSV 내려받기</button>
     </div>
     <div class="row">
@@ -154,9 +276,11 @@ function paintPeopleTable() {
     </tr></thead><tbody>${rows.map((p) => `<tr data-history="${p.id}" tabindex="0" role="button" aria-label="${esc(p.name)} 이력 열기">
       <td><span class="badge ${kindBadge(p)}">${esc(kindLabel(p))}</span></td>
       <td><b>${esc(p.name)}</b></td>
-      <td>${p.email
-        ? `<button type="button" class="btn tiny" data-email-edit="${p.id}">${esc(p.email)}</button>`
-        : `<button type="button" class="btn tiny ghost" data-email-edit="${p.id}">＋ 이메일 등록</button>`}</td>
+      <td>${readOnly
+        ? (p.email ? `<span class="tiny">${esc(p.email)}</span>` : '<span class="tiny muted">—</span>')
+        : (p.email
+          ? `<button type="button" class="btn tiny" data-email-edit="${p.id}">${esc(p.email)}</button>`
+          : `<button type="button" class="btn tiny ghost" data-email-edit="${p.id}">＋ 이메일 등록</button>`)}</td>
       <td class="num">${won(p.charged)}</td>
       <td class="num">${won(p.spent)}</td>
       <td class="num"><b>${won(p.balance)}</b></td>
@@ -176,7 +300,7 @@ function exportParticipants() {
     rows.push([kindLabel(p), p.name, p.email || '', p.charged, p.spent, p.balance, p.orders,
       p.last_at && new Date(p.last_at).getFullYear() > 1971 ? when(p.last_at) : '']);
   }
-  downloadCsv('별무리-야시장-참여자현황.csv', rows);
+  downloadCsv(`별무리-야시장-참여자현황-${String(S.overview?.season?.name || '').replace(/[\\/:*?"<>|\s]+/g, '_')}.csv`, rows);
   toast('CSV 파일을 내려받았습니다.', 'good');
 }
 
@@ -304,23 +428,23 @@ function salesSection(o) {
           <td class="num">${num(m.qty)}</td><td class="num">${won(m.revenue)}</td></tr>`).join('')}</tbody></table></div>
     </section>
     <section class="card">
-      <div class="card-head"><h2 class="grow">최근 주문</h2><span class="tiny muted">취소하면 전액 환불</span></div>
+      <div class="card-head"><h2 class="grow">최근 주문</h2><span class="tiny muted">${readOnly ? '보관된 시즌 — 취소할 수 없습니다' : '취소하면 전액 환불'}</span></div>
       ${o.recent_orders.length ? `<div class="table-wrap table-scroll"><table><thead><tr><th>시각</th><th>부스</th><th>사람</th><th class="num">금액</th><th></th></tr></thead>
         <tbody>${o.recent_orders.map((x) => `<tr class="${x.status === 'canceled' ? 'canceled' : ''}">
           <td class="tiny">${when(x.created_at)}</td><td class="tiny">${esc(x.booth)}</td>
           <td>${esc(x.name)} <span class="badge ${kindBadge(x)}">${esc(kindLabel(x))}</span></td>
           <td class="num">${won(x.total)}</td>
-          <td class="num">${x.status === 'paid' ? `<button type="button" class="btn tiny danger" data-cancel-order="${x.id}">취소</button>` : '<span class="badge">취소</span>'}</td></tr>`).join('')}</tbody></table></div>`
+          <td class="num">${x.status === 'paid' ? (readOnly ? '' : `<button type="button" class="btn tiny danger" data-cancel-order="${x.id}">취소</button>`) : '<span class="badge">취소</span>'}</td></tr>`).join('')}</tbody></table></div>`
         : '<p class="smalltext muted">주문이 없습니다.</p>'}
     </section>
     <section class="card">
-      <div class="card-head"><h2 class="grow">최근 충전</h2><span class="tiny muted">잔액이 남아 있을 때만 취소</span></div>
+      <div class="card-head"><h2 class="grow">최근 충전</h2><span class="tiny muted">${readOnly ? '보관된 시즌 — 취소할 수 없습니다' : '잔액이 남아 있을 때만 취소'}</span></div>
       ${o.recent_charges.length ? `<div class="table-wrap table-scroll"><table><thead><tr><th>시각</th><th>사람</th><th class="num">금액</th><th></th></tr></thead>
         <tbody>${o.recent_charges.map((c) => `<tr class="${c.status === 'canceled' ? 'canceled' : ''}">
           <td class="tiny">${when(c.created_at)}</td>
           <td>${esc(c.name)} <span class="badge ${kindBadge(c)}">${esc(kindLabel(c))}</span></td>
           <td class="num">+${won(c.amount)}</td>
-          <td class="num">${c.status === 'active' ? `<button type="button" class="btn tiny danger" data-cancel-charge="${c.id}">취소</button>` : '<span class="badge">취소</span>'}</td></tr>`).join('')}</tbody></table></div>`
+          <td class="num">${c.status === 'active' ? (readOnly ? '' : `<button type="button" class="btn tiny danger" data-cancel-charge="${c.id}">취소</button>`) : '<span class="badge">취소</span>'}</td></tr>`).join('')}</tbody></table></div>`
         : '<p class="smalltext muted">충전 기록이 없습니다.</p>'}
     </section>
   </div>`;
@@ -607,7 +731,7 @@ function toolsSection() {
 
     <section class="card">
       <div class="card-head"><h2 class="grow">행사 데이터 초기화</h2></div>
-      <p class="smalltext muted">충전·주문·참여자를 모두 지웁니다. <b>부스·메뉴·운영자는 남습니다.</b> 되돌릴 수 없으니 행사가 끝난 뒤에만 쓰세요.</p>
+      <p class="smalltext muted">지금 열려 있는 시즌(<b>${esc((S.seasons || []).find((s) => s.is_active)?.name || '')}</b>)의 충전·주문·참여자만 지웁니다. <b>부스·메뉴·운영자는 남고, 지난 시즌 장부도 그대로</b>입니다. 되돌릴 수 없으니 행사가 끝난 뒤에만 쓰세요.</p>
       <div class="row">
         <label class="field grow"><span class="label">확인 문구로 ‘초기화’를 적어 주세요</span>
           <input type="text" id="reset-confirm" placeholder="초기화"></label>
@@ -615,6 +739,68 @@ function toolsSection() {
       </div>
     </section>
   </div>`;
+}
+
+// ── 시즌 고르기 · 이름 수정 · 새 시즌 ─────────────────
+function bindSeasons() {
+  document.getElementById('season-pick')?.addEventListener('change', async (e) => {
+    const id = Number(e.target.value);
+    try { await viewSeason(Number.isFinite(id) ? id : S.activeSeasonId); }
+    catch (err) { toast(err.message, 'bad'); }
+  });
+  rootEl.querySelector('[data-season-current]')?.addEventListener('click', async () => {
+    try { await pickAdminSeason(null); paint(); } catch (err) { toast(err.message, 'bad'); }
+  });
+  document.getElementById('season-rename-go')?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
+    const name = (document.getElementById('season-rename')?.value || '').trim();
+    if (!name) { toast('시즌 이름을 적어 주세요.', 'bad'); return; }
+    try {
+      await api.renameSeason(S.overview.season.id, name);
+      await Promise.all([loadSeasons(true), loadSummary()]);
+      await loadOverview(true);
+      paint();
+      window.dispatchEvent(new CustomEvent('nm:season'));
+      toast('시즌 이름을 바꿨습니다.', 'good');
+    } catch (err) { toast(err.message, 'bad'); }
+  }));
+  const boothsBox = document.getElementById('season-copy-booths');
+  const menusBox = document.getElementById('season-copy-menus');
+  boothsBox?.addEventListener('change', () => {
+    if (!menusBox) return;
+    menusBox.disabled = !boothsBox.checked;
+    if (!boothsBox.checked) menusBox.checked = false;
+  });
+  document.getElementById('season-create')?.addEventListener('click', (e) => createSeasonFromForm(e.currentTarget));
+}
+
+async function createSeasonFromForm(btn) {
+  const name = (document.getElementById('season-name')?.value || '').trim();
+  const copyMembers = Boolean(document.getElementById('season-copy-members')?.checked);
+  const copyBooths = Boolean(document.getElementById('season-copy-booths')?.checked);
+  const copyMenus = copyBooths && Boolean(document.getElementById('season-copy-menus')?.checked);
+  if (!name) { toast('새 시즌 이름을 적어 주세요.', 'bad'); return; }
+  if (name.length > 40) { toast('시즌 이름은 40자까지입니다.', 'bad'); return; }
+  const active = (S.seasons || []).find((s) => s.is_active);
+  const ok = await confirmAction({
+    title: '새 시즌 열기',
+    body: `<p><b>${esc(name)}</b> 시즌을 시작합니다.</p>
+      <p class="smalltext muted">지금 시즌(${esc(active?.name || '')})은 <b>보관(읽기 전용)</b>으로 내려갑니다. 장부는 그대로 남습니다.</p>
+      <p class="smalltext muted">${copyMembers ? '회원 명단을 잔액 0원으로 복사합니다.' : '회원 명단은 복사하지 않습니다.'}${copyBooths ? ' 부스·메뉴 틀도 복사합니다.' : ''}</p>`,
+    okLabel: '새 시즌 시작', okKind: 'primary',
+  });
+  if (!ok) return;
+  await busy(btn, async () => {
+    try {
+      const res = await api.createSeason(name, copyMembers, copyBooths, copyMenus);
+      S.adminSeasonId = null;
+      S.overviewKey = null;
+      S.overview = null;
+      await loadSeasons(true);
+      await refresh();
+      window.dispatchEvent(new CustomEvent('nm:season'));
+      toast(`‘${res.season.name}’ 시즌을 열었습니다${res.copied.members ? ` · 회원 ${res.copied.members}명 복사` : ''}.`, 'good');
+    } catch (err) { toast(err.message, 'bad'); }
+  });
 }
 
 // ── 이벤트 ───────────────────────────────────────────────
@@ -688,7 +874,7 @@ function bind() {
     if (!text) { toast('확인 문구로 ‘초기화’를 적어 주세요.', 'bad'); return; }
     const ok = await confirmAction({
       title: '행사 데이터 초기화',
-      body: '<p>충전·주문·참여자를 <b>모두 지웁니다.</b> 부스·메뉴·운영자는 남습니다.</p><p class="smalltext muted">되돌릴 수 없습니다.</p>',
+      body: '<p>지금 열린 시즌의 충전·주문·참여자를 <b>모두 지웁니다.</b> 부스·메뉴·운영자와 <b>지난 시즌 장부는 그대로</b> 남습니다.</p><p class="smalltext muted">되돌릴 수 없습니다.</p>',
       okLabel: '초기화 실행', danger: true,
     });
     if (!ok) return;
@@ -703,6 +889,7 @@ function bind() {
   });
 
   bindStaffPickers();
+  bindSeasons();
 
   rootEl.removeEventListener('click', onRootClick);
   rootEl.addEventListener('click', onRootClick);
