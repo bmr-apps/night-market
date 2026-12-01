@@ -150,7 +150,7 @@ function seasonsSection(o) {
   const season = o.season || {};
   const list = S.seasons || [];
   const active = list.find((s) => s.is_active);
-  return `<div class="two-col">
+  return `<div class="stack">
     <section class="card">
       <div class="card-head"><h2 class="grow">시즌 목록</h2><span class="tiny muted">지난 시즌은 보관(읽기 전용)으로 남습니다</span></div>
       <div class="table-wrap table-scroll"><table><thead><tr>
@@ -168,6 +168,7 @@ function seasonsSection(o) {
       <p class="tiny muted">‘보기’는 그 시즌의 매출·참여자·CSV 를 읽기 전용으로 봅니다. ‘이 시즌 열기’는 그 시즌을 다시 열어 충전·결제를 할 수 있게 하고, 지금 시즌은 보관으로 내립니다.</p>
     </section>
 
+    <div class="two-col">
     <section class="card">
       <div class="card-head"><h2 class="grow">이름 수정</h2></div>
       <p class="smalltext muted">지금 보고 있는 <b>${esc(season.name || '')}</b> 시즌의 이름을 바꿉니다.</p>
@@ -189,6 +190,7 @@ function seasonsSection(o) {
       <div class="row"><button type="button" class="btn primary" id="season-create">새 시즌 시작</button></div>
       <p class="tiny muted">시작하면 지금 시즌(${esc(active?.name || '')})은 바로 보관(읽기 전용)으로 내려갑니다. 이 화면은 새 시즌으로 바뀝니다.</p>
     </section>`}
+    </div>
   </div>`;
 }
 
