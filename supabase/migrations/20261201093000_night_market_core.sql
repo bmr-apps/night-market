@@ -7,7 +7,8 @@
 --     참여자 행을 `for update` 로 잠근 뒤 계산한다(동시에 두 부스에서 결제해도 잔액이 음수가 되지 않음).
 -- · 돈이 움직이는 표(charges·orders)는 고치지 않고 '취소' 상태로 남겨 이력을 보존한다.
 
-create schema if not exists night_market;
+-- night_market 스키마는 BMR APPS 허브가 이 앱 몫으로 이미 만들어 두었다.
+-- (개발자 계정에는 DB 의 CREATE 권한이 없어 create schema 는 쓰지 않는다)
 
 -- ---------------------------------------------------------------- 로그인 사람 도우미
 -- 플랫폼 표준 bmr.uid()/bmr.email() 을 쓰되, security definer 함수의 소유 계정처럼
