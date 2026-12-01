@@ -71,6 +71,26 @@ BMR APPS 의 **별무리 야시장** 앱입니다. 부스 메뉴판, 부스별 �
 - 같은 방식으로 **부스 담당자**도 회원에서 고릅니다(부스마다 따로). 이미 그 부스 담당이면 `이 부스 담당` 배지가 붙습니다.
 - 명단에 없는 사람(외부 강사 등)은 각 카드의 **명단에 없는 사람은 이메일로 직접 추가**를 열어 예전처럼 이메일로 넣습니다.
 
+### 시즌(회차) — 학기마다 새로 열고, 지난 시즌은 보관
+
+- 야시장은 학기(회차)마다 새로 엽니다. `night_market.seasons` 가 시즌 목록이고,
+  `booths`·`participants`·`charges`·`orders`·`booth_staff` 가 `season_id` 로 시즌에 속합니다.
+- **열려 있는 시즌은 언제나 하나** — 부분 유니크 인덱스 `seasons_active_key` 가 DB 에서 막습니다.
+- **지난 시즌은 읽기 전용** — 충전·결제·취소·명단 수정·부스/메뉴 수정 함수는 맨 앞에서
+  `assert_season_writable()` 로 거절합니다(`hint = 'ARCHIVED_SEASON'`). 조회와 CSV 만 됩니다.
+- 관리자 함수: `admin_list_seasons`(시즌별 참여자·충전·사용·주문 요약), `admin_overview(p_season_id)`
+  (지난 시즌 통계·명단·매출), `admin_create_season(이름, 회원 복사, 부스 복사, 메뉴·사진 복사)`,
+  `admin_switch_season`, `admin_rename_season`.
+- 새 시즌을 열면 지금 시즌은 `archived + is_active=false + closed_at=now()` 로 내려가고,
+  회원 명단은 **잔액 0원**으로 복사됩니다(이메일·계정 포함, 충전·주문은 복사하지 않음).
+  부스 틀을 고르면 메뉴·사진·부스 담당자까지 함께 복사됩니다.
+- 이름·이메일·계정 중복 기준이 **시즌 안**으로 좁혀져(`participants_name_key`·`participants_email_key`·
+  `participants_user_key`, `booths_name_key`) 같은 회원이 다음 시즌에 다시 참여할 수 있습니다.
+- `staff_members`(관리자·운영 교사)는 **전역**이라 매 시즌 다시 등록하지 않아도 됩니다.
+- 화면: 상단에 지금 시즌 이름, [통계·관리] 상단에 시즌 드롭다운·`보관된 시즌 조회 중 (읽기 전용)` 배지,
+  [통계·관리 → 시즌] 에 이름 수정·새 시즌 열기·시즌 목록이 있습니다.
+  `행사 초기화`(reset_event)는 **지금 열린 시즌만** 지우고 지난 시즌 장부는 남깁니다.
+
 ### 메뉴 사진
 
 - `menus.image_url`(밖의 사진 주소) 과 `night_market.menu_images`(DB에 저장한 사진) 두 가지를 씁니다.
