@@ -1,12 +1,15 @@
 // 통계 & 관리 — 정산 요약, 참여자, 부스·메뉴, 매출, 운영자, 도구
-import { S, canAdmin, loadOverview, loadBoard, loadSummary, loadRoster, resetEventState } from '../app.js';
+import { S, canAdmin, loadOverview, loadBoard, loadSummary, loadRoster, resetEventState, loadMenuImage, forgetMenuImage } from '../app.js';
 import { api } from '../api.js';
 import { SAMPLE_BOOTHS } from '../sample.js';
-import { esc, won, num, gradeLabel, toast, busy, openModal, confirmAction, downloadCsv, when, parseAmount, matchesName } from '../ui.js';
+import {
+  esc, won, num, kindLabel, kindBadge, toast, busy, openModal, confirmAction, downloadCsv,
+  when, parseAmount, matchesName, gradesIn, personKind,
+} from '../ui.js';
 
 let rootEl = null;
 let q = '';
-let grade = 0;
+let grade = 0;   // 0 = 전체, 숫자 = 그 학년, 'teacher' | 'general'
 
 const SECTIONS = [
   ['people', '참여자'],
@@ -52,7 +55,7 @@ function onRootClick(e) {
   const boothEdit = e.target.closest('[data-booth-edit]');
   if (boothEdit) { boothForm(Number(boothEdit.dataset.boothEdit)); return; }
   const hist = e.target.closest('[data-history]');
-  if (hist) { showHistory(Number(hist.dataset.history)); return; }
+  if (hist && !e.target.closest('[data-email-edit]')) { showHistory(Number(hist.dataset.history)); return; }
   const cancelOrder = e.target.closest('[data-cancel-order]');
   if (cancelOrder) { cancelOrderById(Number(cancelOrder.dataset.cancelOrder)); return; }
   const cancelCharge = e.target.closest('[data-cancel-charge]');
@@ -109,12 +112,13 @@ function peopleSection(o) {
   return `<section class="card">
     <div class="card-head">
       <h2 class="grow">참여자별 현황</h2>
+      <span class="tiny muted">이메일 칸을 누르면 구분·이름·학년·내 지갑 이메일을 고칠 수 있습니다</span>
       <button type="button" class="btn small" data-csv>CSV 내려받기</button>
     </div>
     <div class="row">
       <label class="search-box grow"><input type="search" id="pp-q" placeholder="이름 · 초성으로 찾기" value="${esc(q)}" aria-label="참여자 찾기"></label>
-      <div id="pp-grades" class="seg" role="group" aria-label="학년 거르기"></div>
     </div>
+    <div class="row result-filters"><div id="pp-grades" class="seg" role="group" aria-label="구분 거르기"></div></div>
     <div class="table-wrap table-scroll" id="pp-table"></div>
     <p class="tiny muted">행을 누르면 그 사람의 충전·구매 이력이 열립니다. 잔액은 충전 − 사용으로 자동 계산됩니다.</p>
   </section>`;
@@ -123,8 +127,9 @@ function peopleSection(o) {
 function paintPeopleFilter() {
   const box = document.getElementById('pp-grades');
   if (box) {
-    box.innerHTML = [0, 10, 11, 12].map((g) => `<button type="button" data-pgrade="${g}" aria-pressed="${grade === g}">${g ? `${g}학년` : '전체'}</button>`).join('')
-      + `<button type="button" data-pgrade="staff" aria-pressed="${grade === 'staff'}">교직원</button>`;
+    const grades = gradesIn(S.overview?.participants);
+    const item = (value, label) => `<button type="button" data-pgrade="${value}" aria-pressed="${String(grade) === String(value)}">${label}</button>`;
+    box.innerHTML = [item(0, '전체'), ...grades.map((g) => item(g, `${g}학년`)), item('teacher', '교사'), item('general', '일반')].join('');
   }
   paintPeopleTable();
 }
@@ -133,8 +138,10 @@ function paintPeopleTable() {
   const box = document.getElementById('pp-table');
   if (!box || !S.overview) return;
   const rows = S.overview.participants.filter((p) => {
-    if (grade === 'staff') { if (p.grade) return false; }
-    else if (grade && p.grade !== grade) return false;
+    if (grade === 'teacher' || grade === 'general') {
+      if (p.grade) return false;
+      if ((personKind(p) === 'general' ? 'general' : 'teacher') !== grade) return false;
+    } else if (grade && p.grade !== grade) return false;
     return matchesName(p.name, q);
   });
   if (!rows.length) {
@@ -142,17 +149,20 @@ function paintPeopleTable() {
     return;
   }
   box.innerHTML = `<table><thead><tr>
-      <th>학년</th><th>이름</th><th class="num">충전</th><th class="num">사용</th><th class="num">잔액</th><th class="num">주문</th><th>최근</th>
+      <th>구분</th><th>이름</th><th>내 지갑 이메일</th><th class="num">충전</th><th class="num">사용</th><th class="num">잔액</th><th class="num">주문</th><th>최근</th>
     </tr></thead><tbody>${rows.map((p) => `<tr data-history="${p.id}" tabindex="0" role="button" aria-label="${esc(p.name)} 이력 열기">
-      <td>${p.grade ? `${p.grade}` : '<span class="badge purple">교</span>'}</td>
+      <td><span class="badge ${kindBadge(p)}">${esc(kindLabel(p))}</span></td>
       <td><b>${esc(p.name)}</b></td>
+      <td>${p.email
+        ? `<button type="button" class="btn tiny" data-email-edit="${p.id}">${esc(p.email)}</button>`
+        : `<button type="button" class="btn tiny ghost" data-email-edit="${p.id}">＋ 이메일 등록</button>`}</td>
       <td class="num">${won(p.charged)}</td>
       <td class="num">${won(p.spent)}</td>
       <td class="num"><b>${won(p.balance)}</b></td>
       <td class="num">${num(p.orders)}</td>
       <td class="tiny muted">${p.last_at && new Date(p.last_at).getFullYear() > 1971 ? when(p.last_at) : '—'}</td>
     </tr>`).join('')}</tbody>
-    <tfoot><tr><td colspan="2">합계 ${num(rows.length)}명</td>
+    <tfoot><tr><td colspan="3">합계 ${num(rows.length)}명</td>
       <td class="num">${won(rows.reduce((s, p) => s + Number(p.charged), 0))}</td>
       <td class="num">${won(rows.reduce((s, p) => s + Number(p.spent), 0))}</td>
       <td class="num">${won(rows.reduce((s, p) => s + Number(p.balance), 0))}</td>
@@ -160,13 +170,76 @@ function paintPeopleTable() {
 }
 
 function exportParticipants() {
-  const rows = [['학년', '이름', '충전', '사용', '잔액', '주문건수', '최근이용']];
+  const rows = [['구분', '이름', '내 지갑 이메일', '충전', '사용', '잔액', '주문건수', '최근이용']];
   for (const p of S.overview?.participants || []) {
-    rows.push([p.grade || '교직원', p.name, p.charged, p.spent, p.balance, p.orders,
+    rows.push([kindLabel(p), p.name, p.email || '', p.charged, p.spent, p.balance, p.orders,
       p.last_at && new Date(p.last_at).getFullYear() > 1971 ? when(p.last_at) : '']);
   }
   downloadCsv('별무리-야시장-참여자현황.csv', rows);
   toast('CSV 파일을 내려받았습니다.', 'good');
+}
+
+// 참여자 정보(구분·이름·학년·내 지갑 이메일) 수정 — 관리자만
+function participantForm(id) {
+  const p = (S.overview?.participants || []).find((x) => x.id === id);
+  if (!p) return;
+  const grades = Array.from(new Set([7, 8, 9, 10, 11, 12, ...gradesIn(S.overview?.participants), p.grade].filter(Boolean))).sort((a, b) => a - b);
+  const kind = personKind(p);
+  const wrap = document.createElement('div');
+  wrap.className = 'stack';
+  wrap.innerHTML = `<p class="smalltext muted">연결 이메일을 등록하면 그 이메일로 로그인한 계정의 [내 지갑]에 이 사람의 잔액·내역이 보입니다.</p>
+    <label class="field"><span class="label">이름</span>
+      <input type="text" id="pf-name" maxlength="30" value="${esc(p.name)}"></label>
+    <div class="row">
+      <label class="field grow"><span class="label">구분</span>
+        <select id="pf-kind">
+          <option value="student" ${kind === 'student' ? 'selected' : ''}>학생(학년)</option>
+          <option value="teacher" ${kind === 'teacher' ? 'selected' : ''}>교사</option>
+          <option value="general" ${kind === 'general' ? 'selected' : ''}>일반</option>
+        </select></label>
+      <label class="field grow"><span class="label">학년</span>
+        <select id="pf-grade" ${kind === 'student' ? '' : 'disabled'}>
+          ${grades.map((g) => `<option value="${g}" ${p.grade === g ? 'selected' : ''}>${g}학년</option>`).join('')}
+        </select></label>
+    </div>
+    <label class="field"><span class="label">내 지갑 이메일 (비우면 연결 해제)</span>
+      <input type="email" id="pf-email" placeholder="student@bmrschool.org" value="${esc(p.email || '')}" autocomplete="off"></label>
+    <p class="tiny muted">이메일 하나에는 지갑 하나만 연결됩니다. 다른 사람이 쓰는 이메일이면 저장되지 않습니다.</p>`;
+
+  openModal({ title: '참여자 정보 수정', body: wrap, actions: [] });
+  const foot = document.getElementById('modal-foot');
+  foot.hidden = false;
+  foot.innerHTML = '';
+  const cancel = document.createElement('button');
+  cancel.type = 'button'; cancel.className = 'btn ghost'; cancel.textContent = '닫기';
+  cancel.addEventListener('click', () => { document.getElementById('modal').hidden = true; });
+  const save = document.createElement('button');
+  save.type = 'button'; save.className = 'btn primary'; save.textContent = '저장';
+  foot.append(cancel, save);
+
+  const kindSel = document.getElementById('pf-kind');
+  const gradeSel = document.getElementById('pf-grade');
+  kindSel?.addEventListener('change', () => {
+    gradeSel.disabled = kindSel.value !== 'student';
+  });
+
+  save.addEventListener('click', () => busy(save, async () => {
+    const newKind = kindSel.value;
+    const newGrade = newKind === 'student' ? Number(gradeSel.value) || null : null;
+    if (newKind === 'student' && !newGrade) { toast('학년을 골라 주세요.', 'bad'); return; }
+    try {
+      await api.updateParticipant({
+        id: p.id,
+        name: document.getElementById('pf-name').value.trim() || p.name,
+        kind: newKind,
+        grade: newGrade,
+        email: document.getElementById('pf-email').value.trim(),
+      });
+      document.getElementById('modal').hidden = true;
+      await refresh();
+      toast('참여자 정보를 저장했습니다.', 'good');
+    } catch (err) { toast(err.message, 'bad'); }
+  }));
 }
 
 // ── 부스·메뉴 ────────────────────────────────────────────
@@ -199,8 +272,9 @@ function boothBlock(b) {
       </div>
     </div>
     ${b.menus.length ? `<div class="table-wrap"><table>
-      <thead><tr><th>메뉴</th><th class="num">가격</th><th>상태</th><th></th></tr></thead>
+      <thead><tr><th>사진</th><th>메뉴</th><th class="num">가격</th><th>상태</th><th></th></tr></thead>
       <tbody>${b.menus.map((m) => `<tr>
+        <td class="thumb-cell">${m.image_url ? `<span class="thumb thumb-sm"><img src="${esc(m.image_url)}" alt="" loading="lazy"></span>` : m.has_image ? `<span class="thumb thumb-sm"><img data-thumb="${m.id}" alt="" loading="lazy"></span>` : '<span class="tiny muted">—</span>'}</td>
         <td>${esc(m.name)}</td>
         <td class="num">${won(m.price)}</td>
         <td>${m.sold_out ? '<span class="badge coral">품절</span>' : '<span class="badge green">판매 중</span>'}</td>
@@ -232,7 +306,8 @@ function salesSection(o) {
       <div class="card-head"><h2 class="grow">최근 주문</h2><span class="tiny muted">취소하면 전액 환불</span></div>
       ${o.recent_orders.length ? `<div class="table-wrap table-scroll"><table><thead><tr><th>시각</th><th>부스</th><th>사람</th><th class="num">금액</th><th></th></tr></thead>
         <tbody>${o.recent_orders.map((x) => `<tr class="${x.status === 'canceled' ? 'canceled' : ''}">
-          <td class="tiny">${when(x.created_at)}</td><td class="tiny">${esc(x.booth)}</td><td>${esc(x.name)}</td>
+          <td class="tiny">${when(x.created_at)}</td><td class="tiny">${esc(x.booth)}</td>
+          <td>${esc(x.name)} <span class="badge ${kindBadge(x)}">${esc(kindLabel(x))}</span></td>
           <td class="num">${won(x.total)}</td>
           <td class="num">${x.status === 'paid' ? `<button type="button" class="btn tiny danger" data-cancel-order="${x.id}">취소</button>` : '<span class="badge">취소</span>'}</td></tr>`).join('')}</tbody></table></div>`
         : '<p class="smalltext muted">주문이 없습니다.</p>'}
@@ -241,7 +316,9 @@ function salesSection(o) {
       <div class="card-head"><h2 class="grow">최근 충전</h2><span class="tiny muted">잔액이 남아 있을 때만 취소</span></div>
       ${o.recent_charges.length ? `<div class="table-wrap table-scroll"><table><thead><tr><th>시각</th><th>사람</th><th class="num">금액</th><th></th></tr></thead>
         <tbody>${o.recent_charges.map((c) => `<tr class="${c.status === 'canceled' ? 'canceled' : ''}">
-          <td class="tiny">${when(c.created_at)}</td><td>${esc(c.name)}</td><td class="num">+${won(c.amount)}</td>
+          <td class="tiny">${when(c.created_at)}</td>
+          <td>${esc(c.name)} <span class="badge ${kindBadge(c)}">${esc(kindLabel(c))}</span></td>
+          <td class="num">+${won(c.amount)}</td>
           <td class="num">${c.status === 'active' ? `<button type="button" class="btn tiny danger" data-cancel-charge="${c.id}">취소</button>` : '<span class="badge">취소</span>'}</td></tr>`).join('')}</tbody></table></div>`
         : '<p class="smalltext muted">충전 기록이 없습니다.</p>'}
     </section>
@@ -290,12 +367,20 @@ function toolsSection() {
   return `<div class="two-col">
     <section class="card">
       <div class="card-head"><h2 class="grow">참여자 명단 일괄 등록</h2></div>
-      <p class="smalltext muted">한 줄에 한 명씩. <b>10김이삭</b> 처럼 학년을 붙이거나 이름만 적어도 됩니다.
-        금액을 함께 넣으려면 <b>10김이삭,10000</b> 처럼 쉼표 뒤에 적으세요(첫 충전으로 기록).</p>
+      <p class="smalltext muted">한 줄에 한 명씩. <b>10김이삭</b> 처럼 학년을 붙이면 학생, <b>교사 김선생</b> · <b>일반 홍길동</b> 처럼 구분을 붙이면 교사·일반으로 등록합니다.
+        <b>교사/김선생</b>, <b>일반/홍길동</b> 도 됩니다. 금액은 <b>10김이삭,10000</b> 처럼 쉼표 뒤에(첫 충전으로 기록),
+        내 지갑 이메일은 <b>김이삭,kim@bmrschool.org</b> 처럼 함께 적으면 됩니다.</p>
       <label class="field"><span class="label">명단</span>
-        <textarea id="imp-rows" placeholder="10김이삭&#10;박나림,40000&#10;신정우,20000&#10;유순복"></textarea></label>
-      <div class="row"><button type="button" class="btn primary" id="imp-go">명단 등록</button>
-        <span class="tiny muted" id="imp-preview"></span></div>
+        <textarea id="imp-rows" placeholder="10김이삭&#10;박나림,40000&#10;교사 김선생&#10;일반 홍길동,hong@bmrschool.org&#10;신정우,20000"></textarea></label>
+      <div class="row">
+        <label class="field"><span class="label">구분을 안 적은 줄은</span>
+          <select id="imp-default-kind">
+            <option value="teacher">교사로 등록</option>
+            <option value="general">일반으로 등록</option>
+          </select></label>
+        <button type="button" class="btn primary" id="imp-go">명단 등록</button>
+      </div>
+      <p class="tiny muted" id="imp-preview"></p>
     </section>
 
     <section class="card">
@@ -328,10 +413,13 @@ function bind() {
   document.getElementById('pp-grades')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-pgrade]');
     if (!btn) return;
-    grade = btn.dataset.pgrade === 'staff' ? 'staff' : Number(btn.dataset.pgrade);
+    const v = btn.dataset.pgrade;
+    grade = (v === 'teacher' || v === 'general') ? v : Number(v);
     paintPeopleFilter();
   });
   document.getElementById('pp-table')?.addEventListener('click', (e) => {
+    const mail = e.target.closest('[data-email-edit]');
+    if (mail) { participantForm(Number(mail.dataset.emailEdit)); return; }
     const row = e.target.closest('[data-history]');
     if (row) showHistory(Number(row.dataset.history));
   });
@@ -363,20 +451,25 @@ function bind() {
   const preview = document.getElementById('imp-preview');
   const updatePreview = () => {
     if (!imp || !preview) return;
-    const rows = parseRows(imp.value);
-    preview.textContent = rows.length ? `${rows.length}명 · 충전 합계 ${won(rows.reduce((s, r) => s + (r.amount || 0), 0))}` : '';
+    const rows = parseRows(imp.value, document.getElementById('imp-default-kind')?.value || 'teacher');
+    if (!rows.length) { preview.textContent = ''; return; }
+    const count = (k) => rows.filter((r) => r.kind === k).length;
+    preview.textContent = `${rows.length}명 · 학생 ${count('student')} · 교사 ${count('teacher')} · 일반 ${count('general')} · 충전 합계 ${won(rows.reduce((s, r) => s + (r.amount || 0), 0))}`;
   };
   imp?.addEventListener('input', updatePreview);
+  document.getElementById('imp-default-kind')?.addEventListener('change', updatePreview);
   updatePreview();
   document.getElementById('imp-go')?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
-    const rows = parseRows(imp.value);
+    const defaultKind = document.getElementById('imp-default-kind')?.value || 'teacher';
+    const rows = parseRows(imp.value, defaultKind);
     if (!rows.length) { toast('등록할 명단을 적어 주세요.', 'bad'); return; }
     try {
-      const res = await api.importParticipants(rows);
+      const res = await api.importParticipants(rows, defaultKind);
       imp.value = '';
       updatePreview();
       await refresh();
-      toast(`${res.added}명 등록 · ${res.skipped}명은 이미 있음 · ${res.charged}명 충전(${won(res.charged_amount)})`, 'good');
+      const emails = res.email_set ? ` · 이메일 ${res.email_set}건` : '';
+      toast(`${res.added}명 등록(학생 ${res.students}·교사 ${res.teachers}·일반 ${res.general}) · ${res.skipped}명은 이미 있음${emails} · ${res.charged}명 충전(${won(res.charged_amount)})`, 'good');
     } catch (err) { toast(err.message, 'bad'); }
   }));
 
@@ -422,23 +515,57 @@ function splitCsvLine(line) {
   return out;
 }
 
-function parseRows(text) {
+const KIND_WORD = {
+  교사: 'teacher', 교직원: 'teacher', 선생: 'teacher', 선생님: 'teacher', staff: 'teacher', teacher: 'teacher',
+  일반: 'general', 학부모: 'general', 외부: 'general', 외부인: 'general', 졸업생: 'general', guest: 'general', general: 'general',
+  학생: 'student', student: 'student',
+};
+
+function parseRows(text, defaultKind = 'teacher') {
   const out = [];
   for (const raw of String(text || '').split(/\r?\n/)) {
     const line = raw.trim();
     if (!line) continue;
-    const [first, second] = splitCsvLine(line);
-    const head = (first || '').trim();
+    const cells = splitCsvLine(line).map((c) => c.trim());
+    const head = (cells[0] || '').replace(/^["']|["']$/g, '').trim();
     if (!head) continue;
-    const m = head.match(/^(\d{1,2})\s*[.\-]?\s*(.+)$/);
-    const gradeNum = m && Number(m[1]) >= 1 && Number(m[1]) <= 12 ? Number(m[1]) : null;
-    const name = (m ? m[2] : head).trim().replace(/^["']|["']$/g, '');
+
+    let name = head;
+    let kind = null;
+    let grade = null;
+    let amount = 0;
+    let email = null;
+
+    // 접두어: '교사 김선생' · '교사/김선생' · '일반 홍길동'
+    const kw = name.match(/^(교사|교직원|선생님|선생|일반|학부모|외부인|외부|졸업생)\s*[\/:·|\-]?\s*(.+)$/);
+    if (kw && kw[2].trim()) { kind = KIND_WORD[kw[1]] || null; name = kw[2].trim(); }
+
+    // 학년 접두어: '10김이삭'
+    const m = name.match(/^(\d{1,2})\s*[.\-]?\s*(.+)$/);
+    if (m && Number(m[1]) >= 1 && Number(m[1]) <= 12) { grade = Number(m[1]); name = m[2].trim(); }
+    name = name.replace(/^["']|["']$/g, '').trim();
     if (!name) continue;
-    // 시트의 머리글·합계 줄은 사람이 아니다
-    if (/^(학년|이름|합계|총|잔액|메뉴|가격)/.test(name) || name.includes('/')) continue;
+
+    // 머리글·합계 줄은 사람이 아니다
+    if (/^(학년|이름|성명|구분|합계|총|잔액|메뉴|가격)/.test(name)) continue;
     if (/^[ㅇxX\-\s]+$/.test(name)) continue;
-    const amount = second ? parseAmount(second) : 0;
-    out.push({ name, grade: gradeNum, amount: amount > 0 ? amount : undefined });
+    if (name.includes('/')) continue;
+
+    // 나머지 칸: 구분 낱말 / 이메일 / 금액 / 학년
+    for (const cell of cells.slice(1)) {
+      const v = cell.replace(/^["']|["']$/g, '').trim();
+      if (!v) continue;
+      const w = v.replace(/\s+/g, '');
+      if (KIND_WORD[w]) { kind = KIND_WORD[w]; continue; }
+      if (v.includes('@')) { email = v.toLowerCase(); continue; }
+      if (grade == null && /^\d{1,2}$/.test(v) && Number(v) >= 1 && Number(v) <= 12) { grade = Number(v); continue; }
+      const a = parseAmount(v);
+      if (a > 0 && amount === 0) amount = a;
+    }
+
+    if (grade) kind = 'student';
+    if (!kind) kind = defaultKind === 'general' ? 'general' : 'teacher';
+    out.push({ name, grade: grade || null, kind, email: email || null, amount: amount > 0 ? amount : null });
   }
   return out.slice(0, 500);
 }
@@ -494,6 +621,7 @@ function boothForm(id) {
 function menuForm(menuId, boothId) {
   const booth = S.board.find((b) => b.id === boothId) || S.board.find((b) => b.menus.some((m) => m.id === menuId));
   const menu = menuId ? booth?.menus.find((m) => m.id === menuId) : null;
+  const hasImg = Boolean(menu?.image_url || menu?.has_image);
   const wrap = document.createElement('div');
   wrap.className = 'stack';
   wrap.innerHTML = `<p class="smalltext muted">${esc(booth?.name || '')}</p>
@@ -501,7 +629,16 @@ function menuForm(menuId, boothId) {
       <input type="text" id="mf-name" maxlength="40" value="${esc(menu?.name || '')}" placeholder="예: 타코야끼"></label>
     <label class="field"><span class="label">가격 (원)</span>
       <input type="number" id="mf-price" min="100" max="100000" step="100" value="${menu?.price ?? ''}" placeholder="2500"></label>
-    <label class="row smalltext"><input type="checkbox" id="mf-sold" ${menu?.sold_out ? 'checked' : ''}> 품절로 표시</label>`;
+    <label class="row smalltext"><input type="checkbox" id="mf-sold" ${menu?.sold_out ? 'checked' : ''}> 품절로 표시</label>
+    <div class="field"><span class="label">메뉴 사진(선택)</span>
+      <div class="img-edit">
+        <div class="thumb thumb-preview" id="mf-preview-box">${hasImg ? '<img id="mf-preview" alt="">' : '<span class="tiny muted">사진 없음</span>'}</div>
+        <div class="stack grow">
+          <input type="file" id="mf-file" accept="image/*">
+          <button type="button" class="btn tiny" id="mf-img-clear" ${hasImg ? '' : 'hidden'}>사진 없애기</button>
+          <span class="tiny muted" id="mf-img-note">480px 안으로 줄여 저장합니다. (jpg·png·webp)</span>
+        </div>
+      </div></div>`;
   openModal({ title: menu ? '메뉴 수정' : '메뉴 추가', body: wrap, actions: [] });
   const foot = document.getElementById('modal-foot');
   foot.hidden = false;
@@ -511,21 +648,119 @@ function menuForm(menuId, boothId) {
   cancel.addEventListener('click', () => { document.getElementById('modal').hidden = true; });
   const save = document.createElement('button');
   save.type = 'button'; save.className = 'btn primary'; save.textContent = '저장';
+  foot.append(cancel, save);
+
+  const previewBox = document.getElementById('mf-preview-box');
+  const fileInput = document.getElementById('mf-file');
+  const clearBtn = document.getElementById('mf-img-clear');
+  const note = document.getElementById('mf-img-note');
+  let picked = null;      // 새로 고른 사진
+  let cleared = false;    // 사진 없애기 눌렀는지
+
+  if (menu && menu.has_image && !menu.image_url) {
+    loadMenuImage(menu.id).then((url) => {
+      const img = document.getElementById('mf-preview');
+      if (url && img) img.src = url;
+    });
+  } else if (menu?.image_url) {
+    const img = document.getElementById('mf-preview');
+    if (img) img.src = menu.image_url;
+  }
+
+  fileInput?.addEventListener('change', async () => {
+    const file = fileInput.files?.[0];
+    if (!file) return;
+    try {
+      note.textContent = '사진을 줄이는 중…';
+      const shrunk = await shrinkImage(file);
+      picked = shrunk;
+      cleared = false;
+      previewBox.innerHTML = `<img id="mf-preview" alt="">`;
+      document.getElementById('mf-preview').src = shrunk.dataUrl;
+      clearBtn.hidden = false;
+      note.textContent = `${shrunk.width}×${shrunk.height} · ${Math.round(shrunk.bytes / 1024)}KB`;
+    } catch (err) {
+      note.textContent = '480px 안으로 줄여 저장합니다. (jpg·png·webp)';
+      toast(err.message, 'bad');
+    }
+  });
+
+  clearBtn?.addEventListener('click', () => {
+    picked = null;
+    cleared = true;
+    if (fileInput) fileInput.value = '';
+    previewBox.innerHTML = '<span class="tiny muted">사진 없음</span>';
+    clearBtn.hidden = true;
+    note.textContent = '저장하면 이 메뉴의 사진이 지워집니다.';
+  });
+
   save.addEventListener('click', () => busy(save, async () => {
     try {
-      await api.saveMenu({
+      const saved = await api.saveMenu({
         id: menu?.id ?? null,
         booth_id: booth?.id ?? null,
         name: document.getElementById('mf-name').value.trim(),
         price: Number(document.getElementById('mf-price').value) || null,
         sold_out: document.getElementById('mf-sold').checked,
+        image_url: menu?.image_url ?? null,
       });
+      const id = saved?.id || menu?.id;
+      if (id && picked) {
+        await api.saveMenuImage(id, picked.base64, picked.mime, picked.width, picked.height);
+        S.images.set(id, picked.dataUrl);
+      } else if (id && cleared && menu?.has_image) {
+        await api.clearMenuImage(id);
+        forgetMenuImage(id);
+      }
       document.getElementById('modal').hidden = true;
       await refresh();
       toast('메뉴를 저장했습니다.', 'good');
     } catch (err) { toast(err.message, 'bad'); }
   }));
-  foot.append(cancel, save);
+}
+
+// 사진을 480px 안으로 줄이고 WebP(안 되면 JPEG)로 바꾼다. 200KB 를 넘으면 더 줄인다.
+async function shrinkImage(file, maxSide = 480) {
+  if (!file.type || !file.type.startsWith('image/')) throw new Error('사진 파일만 올릴 수 있습니다.');
+  let source;
+  if (typeof createImageBitmap === 'function') {
+    source = await createImageBitmap(file);
+  } else {
+    source = await new Promise((resolve, reject) => {
+      const img = new Image();
+      const url = URL.createObjectURL(file);
+      img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('사진을 읽지 못했습니다.')); };
+      img.src = url;
+    });
+  }
+  const sw = source.width || source.naturalWidth;
+  const sh = source.height || source.naturalHeight;
+  if (!sw || !sh) throw new Error('사진 크기를 알 수 없습니다.');
+  const scale = Math.min(1, maxSide / Math.max(sw, sh));
+  const w = Math.max(1, Math.round(sw * scale));
+  const h = Math.max(1, Math.round(sh * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(source, 0, 0, w, h);
+  source.close?.();
+
+  let mime = 'image/webp';
+  let quality = 0.72;
+  let dataUrl = canvas.toDataURL(mime, quality);
+  if (!dataUrl.startsWith('data:image/webp')) { mime = 'image/jpeg'; dataUrl = canvas.toDataURL(mime, quality); }
+  let base64 = dataUrl.split(',')[1] || '';
+  while (base64.length * 0.75 > 150000 && quality > 0.4) {
+    quality -= 0.1;
+    dataUrl = canvas.toDataURL(mime, quality);
+    base64 = dataUrl.split(',')[1] || '';
+  }
+  const bytes = Math.round(base64.length * 0.75);
+  if (bytes > 200000) throw new Error('사진이 너무 큽니다. 더 작은 사진으로 올려 주세요.');
+  return { dataUrl, base64, mime, width: w, height: h, bytes };
 }
 
 async function toggleSoldOut(menuId, next, btn) {
@@ -537,7 +772,7 @@ async function toggleSoldOut(menuId, next, btn) {
 
 async function deleteMenu(menuId) {
   if (!window.confirm('이 메뉴를 삭제할까요?\n지난 주문 기록은 그대로 남습니다.')) return;
-  try { await api.deleteMenu(menuId); await refresh(); toast('메뉴를 삭제했습니다.', 'good'); }
+  try { await api.deleteMenu(menuId); forgetMenuImage(menuId); await refresh(); toast('메뉴를 삭제했습니다.', 'good'); }
   catch (err) { toast(err.message, 'bad'); }
 }
 
@@ -582,7 +817,7 @@ async function showHistory(participantId) {
     const h = await api.history(participantId);
     const wrap = document.createElement('div');
     wrap.className = 'stack';
-    wrap.innerHTML = `<div class="row"><span class="badge cyan">${esc(gradeLabel(h.participant.grade))}</span>
+    wrap.innerHTML = `<div class="row"><span class="badge ${kindBadge(h.participant)}">${esc(kindLabel(h.participant))}</span>
         <b>${esc(h.participant.name)}</b><span class="chip soft">잔액 ${won(h.participant.balance)}</span></div>
       <h3 class="smalltext">충전</h3>
       ${h.charges.length ? `<div class="log">${h.charges.map((c) => `<div class="log-item ${c.status === 'canceled' ? 'canceled' : ''}">

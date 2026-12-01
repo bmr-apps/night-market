@@ -1,7 +1,7 @@
 // 메뉴판 / 홈 — 부스 카드, 오늘의 요약, 내 잔액
 import { api } from '../api.js';
-import { S, hook, canPos, loadMe } from '../app.js';
-import { esc, won, num, gradeLabel, openModal, when, toast } from '../ui.js';
+import { S, hook, canPos, loadMe, hydrateThumbs } from '../app.js';
+import { esc, won, num, kindLabel, openModal, when, toast } from '../ui.js';
 
 function star(x, y, r = 6) {
   return `<path d="M${x} ${y - r}L${x + r * 0.3} ${y - r * 0.3}L${x + r} ${y}L${x + r * 0.3} ${y + r * 0.3}L${x} ${y + r}L${x - r * 0.3} ${y + r * 0.3}L${x - r} ${y}L${x - r * 0.3} ${y - r * 0.3}Z" fill="#ffdc1a" stroke="#121212" stroke-width="2"/>`;
@@ -40,7 +40,8 @@ function boothCard(booth, salesMap) {
     </span>
     <span class="booth-body">
       ${booth.tagline ? `<span class="tagline">${esc(booth.tagline)}</span>` : ''}
-      ${show.length ? show.map((m) => `<span class="menu-line ${m.sold_out ? 'sold' : ''}">
+      ${show.length ? show.map((m) => `<span class="menu-line ${m.sold_out ? 'sold' : ''} ${(m.image_url || m.has_image) ? 'has-thumb' : ''}">
+        ${m.image_url ? `<span class="thumb thumb-xs"><img src="${esc(m.image_url)}" alt="" loading="lazy"></span>` : m.has_image ? `<span class="thumb thumb-xs"><img data-thumb="${m.id}" alt="" loading="lazy"></span>` : ''}
         <span class="name">${esc(m.name)}</span>
         ${m.sold_out ? '<span class="out">품절</span>' : ''}
         <span class="dots"></span>
@@ -66,7 +67,7 @@ export function render(root) {
     ? `<section class="card" aria-label="내 잔액">
         <div class="row between">
           <div>
-            <div class="tiny muted">${esc(gradeLabel(wallet.grade))} · ${esc(wallet.name)}</div>
+            <div class="tiny muted">${esc(kindLabel(wallet))} · ${esc(wallet.name)}</div>
             <div class="balance num ${wallet.balance === 0 ? 'zero' : ''}">${won(wallet.balance)}</div>
             <div class="tiny muted">지금 쓸 수 있는 금액</div>
           </div>
@@ -77,10 +78,10 @@ export function render(root) {
       ? `<section class="card" aria-label="내 지갑 안내">
           <div class="row between">
             <div>
-              <b>아직 지갑이 연결되지 않았어요.</b>
-              <p class="smalltext muted">명단에 내 이름이 있으면 연결해서 잔액을 볼 수 있습니다. 없으면 충전소에서 등록해 주세요.</p>
+              <b>아직 내 지갑이 연결되지 않았습니다.</b>
+              <p class="smalltext muted">운영 교사(관리자)가 내 학교 이메일을 등록하면 잔액과 내역이 보입니다. 충전소에 요청해 주세요.</p>
             </div>
-            <button type="button" class="btn" data-act="wallet">내 지갑 연결</button>
+            <button type="button" class="btn" data-act="wallet">내 지갑</button>
           </div>
         </section>`
       : `<section class="card" aria-label="로그인 안내">
@@ -150,6 +151,7 @@ export function render(root) {
     const card = event.target.closest('[data-booth]');
     if (card) showBooth(Number(card.dataset.booth));
   };
+  hydrateThumbs(root);
 }
 
 async function claimAdmin(button) {
@@ -170,6 +172,7 @@ function showBooth(id) {
   if (!booth) return;
   const sum = S.summary?.booths?.find((b) => b.id === id);
   const rows = booth.menus.map((m) => `<tr>
+      <td class="thumb-cell">${m.image_url ? `<span class="thumb thumb-sm"><img src="${esc(m.image_url)}" alt="" loading="lazy"></span>` : m.has_image ? `<span class="thumb thumb-sm"><img data-thumb="${m.id}" alt="" loading="lazy"></span>` : ''}</td>
       <td>${esc(m.name)}${m.sold_out ? ' <span class="badge coral">품절</span>' : ''}</td>
       <td class="num">${won(m.price)}</td>
     </tr>`).join('');
@@ -181,10 +184,11 @@ function showBooth(id) {
       ${booth.tagline ? `<span class="smalltext muted">${esc(booth.tagline)}</span>` : ''}
       ${sum ? `<span class="chip soft">오늘 ${won(sum.sales)} · ${num(sum.orders)}건</span>` : ''}
     </div>
-    ${rows ? `<div class="table-wrap"><table><thead><tr><th>메뉴</th><th class="num">가격</th></tr></thead><tbody>${rows}</tbody></table></div>`
+    ${rows ? `<div class="table-wrap"><table><thead><tr><th>사진</th><th>메뉴</th><th class="num">가격</th></tr></thead><tbody>${rows}</tbody></table></div>`
       : '<div class="empty"><b>메뉴가 없습니다</b>담당자가 메뉴를 올리면 여기에 보입니다.</div>'}`;
 
   openModal({ title: booth.name, body: wrap, actions: [] });
+  hydrateThumbs(wrap);
 
   const foot = document.getElementById('modal-foot');
   foot.hidden = false;

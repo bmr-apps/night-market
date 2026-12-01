@@ -22,7 +22,7 @@ export const api = {
   async board() {
     const { data, error } = await supabase
       .from('booths')
-      .select('id,name,tagline,color,open,sort,menus(id,name,price,sold_out,sort)')
+      .select('id,name,tagline,color,open,sort,menus(id,name,price,sold_out,sort,has_image,image_url)')
       .order('sort', { ascending: true });
     if (error) throw new AppError(error);
     return (data || []).map((b) => ({
@@ -42,7 +42,12 @@ export const api = {
   recentOrders: (boothId = null, limit = 20) => call('recent_orders', { p_booth_id: boothId, p_limit: limit }),
 
   wallet: () => call('my_wallet'),
-  linkWallet: (name, grade) => call('link_my_wallet', { p_name: name, p_grade: grade ?? null }),
+
+  // 메뉴 사진 — 로그인하지 않아도 읽는다
+  menuImage: (menuId) => call('menu_image', { p_menu_id: menuId }),
+  saveMenuImage: (menuId, data, mime, width, height) =>
+    call('save_menu_image', { p_menu_id: menuId, p_data: data, p_mime: mime, p_width: width ?? null, p_height: height ?? null }),
+  clearMenuImage: (menuId) => call('clear_menu_image', { p_menu_id: menuId }),
 
   charge: (participantId, amount, method, note) =>
     call('process_charge', { p_participant_id: participantId, p_amount: amount, p_method: method, p_note: note || null }),
@@ -54,7 +59,14 @@ export const api = {
 
   addParticipant: (name, grade, kind = 'student', email = null) =>
     call('add_participant', { p_name: name, p_grade: grade ?? null, p_kind: kind, p_email: email }),
-  importParticipants: (rows) => call('import_participants', { p_rows: rows }),
+  importParticipants: (rows, defaultKind = 'teacher') =>
+    call('import_participants', { p_rows: rows, p_default_kind: defaultKind }),
+
+  // 관리자: 참여자 이름·구분·학년·연결 이메일 수정 (이메일 ''=연결 해제, null=그대로)
+  updateParticipant: (row) => call('admin_update_participant', {
+    p_id: row.id, p_name: row.name ?? null, p_grade: row.grade ?? null,
+    p_kind: row.kind ?? null, p_email: row.email ?? null,
+  }),
 
   admin: () => call('admin_overview'),
 
@@ -65,6 +77,7 @@ export const api = {
   saveMenu: (row) => call('save_menu', {
     p_id: row.id ?? null, p_booth_id: row.booth_id ?? null, p_name: row.name ?? null,
     p_price: row.price ?? null, p_sold_out: Boolean(row.sold_out), p_sort: row.sort ?? null,
+    p_image_url: row.image_url ?? null,
   }),
   setSoldOut: (menuId, soldOut) => call('set_sold_out', { p_menu_id: menuId, p_sold_out: Boolean(soldOut) }),
   deleteMenu: (menuId) => call('delete_menu', { p_menu_id: menuId }),

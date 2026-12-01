@@ -1,7 +1,7 @@
-// 내 지갑 — 학생·교사 본인의 잔액과 충전·구매 내역
+// 내 지갑 — 내 계정(이메일)에 이어진 지갑의 잔액과 충전·구매 내역
+//   연결은 운영 교사(관리자)가 참여자에게 학교 이메일을 등록해서 한다. 본인이 이름을 골라 연결하지 않는다.
 import { S, loadWallet, canPos, canCharge } from '../app.js';
-import { api } from '../api.js';
-import { esc, won, gradeLabel, toast, when, busy } from '../ui.js';
+import { esc, won, kindLabel, kindBadge, toast, when } from '../ui.js';
 
 let rootEl = null;
 
@@ -34,9 +34,8 @@ function paint() {
     ${p ? `
       <section class="picked">
         <div class="who-line">
-          <span class="badge ${p.grade ? 'cyan' : 'purple'}">${esc(gradeLabel(p.grade))}</span>
+          <span class="badge ${kindBadge(p)}">${esc(kindLabel(p))}</span>
           <span class="name">${esc(p.name)}</span>
-          ${p.linked ? '' : '<span class="chip soft">이름으로 연결됨</span>'}
         </div>
         <div><div class="label">지금 쓸 수 있는 금액</div>
           <div class="balance num ${p.balance === 0 ? 'zero' : ''}">${won(p.balance)}</div></div>
@@ -60,32 +59,12 @@ function paint() {
         </section>
       </div>`
       : `<section class="card">
-          <div class="card-head"><h2>명단에서 내 이름 찾기</h2></div>
-          <p class="smalltext muted">야시장 명단에 있는 내 이름을 한 번만 연결하면 잔액이 보입니다. 이름이 없으면 충전소에서 등록을 부탁해 주세요.</p>
-          <div class="row" role="group" aria-label="내 정보 입력">
-            <label class="field grow"><span class="label">학년</span>
-              <select id="link-grade">
-                <option value="">교직원·학년 없음</option>
-                ${[10, 11, 12].map((g) => `<option value="${g}">${g}학년</option>`).join('')}
-              </select></label>
-            <label class="field grow"><span class="label">이름</span>
-              <input type="text" id="link-name" placeholder="예: 김이삭" maxlength="30"></label>
-            <button type="button" class="btn primary" id="link-go">내 지갑 연결</button>
-          </div>
+          <div class="card-head"><h2>아직 내 지갑이 연결되지 않았습니다</h2></div>
+          <p class="smalltext">운영 교사(관리자)에게 학교 이메일 등록을 요청해 주세요. 등록되면 이 화면에 잔액과 내역이 보입니다.</p>
+          <p class="tiny muted">지금 로그인한 이메일: <b>${esc(me.email || '—')}</b></p>
+          <div class="notice warn">이름으로 직접 연결하는 기능은 없어졌습니다. 충전소에서 <b>${esc(me.email || '내 이메일')}</b> 을(를) 알려 주세요.</div>
         </section>`}
   </div>`;
-
-  document.getElementById('link-go')?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
-    const name = document.getElementById('link-name').value.trim();
-    const grade = document.getElementById('link-grade').value;
-    if (!name) { toast('이름을 적어 주세요.', 'bad'); return; }
-    try {
-      await api.linkWallet(name, grade ? Number(grade) : null);
-      await loadWallet();
-      paint();
-      toast('내 지갑을 연결했습니다.', 'good');
-    } catch (err) { toast(err.message, 'bad'); }
-  }));
 
   rootEl.querySelector('[data-refresh]')?.addEventListener('click', async () => {
     await loadWallet();

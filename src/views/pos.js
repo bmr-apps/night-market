@@ -1,22 +1,15 @@
 // 부스 POS — 참여자 찾기 → 메뉴 담기 → 선결제(잔액 부족하면 결제 불가)
-import { S, canPos, defaultBoothId, loadRoster, loadPosRecent, loadSummary, cartTotal, cartItems, cartCount } from '../app.js';
+import { S, canPos, defaultBoothId, loadRoster, loadPosRecent, loadSummary, cartTotal, cartItems, cartCount, hydrateThumbs } from '../app.js';
 import { api } from '../api.js';
-import { esc, won, num, gradeLabel, matchesName, busy, toast, openModal, when } from '../ui.js';
+import { esc, won, num, kindLabel, kindBadge, shortKind, matchesName, busy, toast, openModal, when, gradesIn, parsePersonInput, existsIn, addPanelHtml } from '../ui.js';
 
 let rootEl = null;
 let query = '';
-let gradeFilter = 0;
+let gradeFilter = 0;   // 0 = 전체, 숫자 = 그 학년, 'teacher' | 'general'
 let lastReceipt = null;
 
 function person(list, id) {
   return list?.find((p) => p.id === id) || null;
-}
-
-function parsePerson(text) {
-  const raw = String(text || '').trim();
-  const m = raw.match(/^(\d{1,2})\s*[.\-]?\s*(.+)$/);
-  if (m && Number(m[1]) >= 1 && Number(m[1]) <= 12 && m[2].trim()) return { grade: Number(m[1]), name: m[2].trim() };
-  return { grade: null, name: raw };
 }
 
 function onRootClick(e) {
@@ -78,9 +71,9 @@ function paint() {
               <span class="mag" aria-hidden="true">
                 <svg viewBox="0 0 20 20" width="18" height="18"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="#121212" stroke-width="2"/><path d="M12.8 12.8 17 17" stroke="#121212" stroke-width="2"/></svg>
               </span>
-              <input type="search" id="pos-q" placeholder="이름 · 초성 · 학년 (예: 김이삭, ㄱㅇㅅ, 10김)" autocomplete="off" value="${esc(query)}" aria-label="참여자 검색">
+              <input type="search" id="pos-q" placeholder="이름 · 초성 · 학년 (예: 김이삭, ㄱㅇㅅ, 10김, 교사 김)" autocomplete="off" value="${esc(query)}" aria-label="참여자 검색">
             </div>
-            <div class="row" id="pos-grades"></div>
+            <div class="row result-filters" id="pos-grades"></div>
             <div class="results" id="pos-results" role="listbox" aria-label="찾은 참여자"></div>
           `}
         </section>
@@ -90,6 +83,7 @@ function paint() {
             ${booth ? `<span class="chip ${esc(booth.color)}">${esc(booth.name)}</span>` : ''}</div>
           ${booth?.menus?.length ? `<div class="menu-tiles">${booth.menus.map((m) => `
             <button type="button" class="tile" data-menu="${m.id}" ${m.sold_out || !booth.open ? 'disabled' : ''}>
+              ${m.image_url || m.has_image ? `<span class="thumb tile-thumb">${m.image_url ? `<img src="${esc(m.image_url)}" alt="" loading="lazy">` : `<img data-thumb="${m.id}" alt="" loading="lazy">`}</span>` : ''}
               <span class="tn">${esc(m.name)}</span>
               <span class="tp">${won(m.price)}</span>
               ${m.sold_out ? '<span class="badge-out">품절</span>' : ''}
@@ -134,7 +128,7 @@ function paint() {
           ${S.posRecent?.length ? `<div class="log">${S.posRecent.map((o) => `
             <div class="log-item ${o.status === 'canceled' ? 'canceled' : ''}">
               <div class="lt">
-                <b>${esc(o.name)}${o.grade ? ` <span class="tiny muted">${o.grade}학년</span>` : ''}</b>
+                <b>${esc(o.name)} <span class="badge ${kindBadge(o)}">${esc(kindLabel(o))}</span></b>
                 <span class="sub">${esc((o.items || []).map((i) => `${i.menu_name}×${i.qty}`).join(' · ')) || '—'} · ${when(o.created_at)}</span>
               </div>
               <div class="amt num">${won(o.total)}</div>
@@ -150,14 +144,15 @@ function paint() {
   paintGrades();
   paintResults();
   bind();
+  hydrateThumbs(rootEl);
 }
 
 function pickedCard(p) {
   return `<div class="picked">
     <div class="who-line">
-      <span class="badge ${p.grade ? 'cyan' : 'purple'}">${esc(gradeLabel(p.grade))}</span>
+      <span class="badge ${kindBadge(p)}">${esc(kindLabel(p))}</span>
       <span class="name">${esc(p.name)}</span>
-      <button type="button" class="btn tiny ghost" data-act="unpick" aria-label="다른 참여자 찾기">다른 사람</button>
+      <button type="button" class="btn small switch-btn" data-act="unpick" aria-label="다른 참여자 찾기">다른 사람 선택</button>
     </div>
     <div>
       <div class="label">현재 잔액</div>
@@ -173,18 +168,23 @@ function pickedCard(p) {
 function paintGrades() {
   const box = document.getElementById('pos-grades');
   if (!box) return;
-  const grades = [0, 10, 11, 12];
-  box.innerHTML = `<div class="seg" role="group" aria-label="학년 거르기">
-    ${grades.map((g) => `<button type="button" data-grade="${g}" aria-pressed="${gradeFilter === g}">${g ? `${g}학년` : '전체'}</button>`).join('')}
-    <button type="button" data-grade="staff" aria-pressed="${gradeFilter === 'staff'}">교직원</button>
+  const grades = gradesIn(S.roster);
+  const item = (value, label) => `<button type="button" data-filter="${value}" aria-pressed="${String(gradeFilter) === String(value)}">${label}</button>`;
+  box.innerHTML = `<div class="seg" role="group" aria-label="참여자 거르기">
+    ${item(0, '전체')}
+    ${grades.map((g) => item(g, `${g}학년`)).join('')}
+    ${item('teacher', '교사')}
+    ${item('general', '일반')}
   </div>`;
 }
 
 function filtered() {
   const list = S.roster || [];
   return list.filter((p) => {
-    if (gradeFilter === 'staff') { if (p.grade) return false; }
-    else if (gradeFilter && p.grade !== gradeFilter) return false;
+    if (gradeFilter === 'teacher' || gradeFilter === 'general') {
+      if (p.grade) return false;
+      if ((p.kind === 'general' ? 'general' : 'teacher') !== gradeFilter) return false;
+    } else if (gradeFilter && p.grade !== gradeFilter) return false;
     return matchesName(p.name, query) || String(p.grade || '') === String(query).trim();
   });
 }
@@ -194,18 +194,27 @@ function paintResults() {
   if (!box) return;
   if (!S.roster) { box.innerHTML = '<p class="smalltext muted">명단을 불러오는 중…</p>'; return; }
   const list = filtered().slice(0, 8);
-  const parsed = parsePerson(query);
-  const canAdd = query.trim().length >= 1 && !(S.roster || []).some((p) => p.name === parsed.name && (parsed.grade == null || p.grade === parsed.grade));
+  const parsed = parsePersonInput(query);
+  const grades = gradesIn(S.roster);
+  let choices = [];
+  if (query.trim() && parsed.name) {
+    if (parsed.grade) {
+      if (!existsIn(S.roster, parsed.name, { grade: parsed.grade })) choices = [{ kind: 'student', grade: parsed.grade }];
+    } else if (parsed.kind) {
+      if (!existsIn(S.roster, parsed.name, { kind: parsed.kind })) choices = [{ kind: parsed.kind }];
+    } else {
+      choices = [{ kind: 'teacher' }, { kind: 'general' }, { kind: 'student' }]
+        .filter((c) => c.kind === 'student' || !existsIn(S.roster, parsed.name, { kind: c.kind }));
+    }
+  }
   box.innerHTML = `${list.length ? list.map((p) => `
       <button type="button" class="item" role="option" data-pick="${p.id}">
-        <span class="gr">${p.grade || '교'}</span>
+        <span class="gr">${esc(shortKind(p))}</span>
         <span class="nm">${esc(p.name)}</span>
         <span class="bal ${p.balance === 0 ? 'muted' : ''}">${won(p.balance)}</span>
       </button>`).join('')
     : `<div class="item no-match">${query ? '명단에 그 이름이 없습니다' : '이름을 입력하세요'}</div>`}
-    ${canAdd ? `<button type="button" class="item" data-add="${esc(query.trim())}">
-      <span class="gr">＋</span><span class="nm">‘${esc(parsed.name)}’${parsed.grade ? ` (${parsed.grade}학년)` : ''} 새로 등록</span>
-      <span class="bal tiny">현장 등록</span></button>` : ''}`;
+    ${addPanelHtml({ name: parsed.name, choices, grades, selectId: 'pos-add-grade' })}`;
 }
 
 function bind() {
@@ -229,9 +238,10 @@ function bind() {
   });
 
   document.getElementById('pos-grades')?.addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-grade]');
+    const btn = e.target.closest('[data-filter]');
     if (!btn) return;
-    gradeFilter = btn.dataset.grade === 'staff' ? 'staff' : Number(btn.dataset.grade);
+    const v = btn.dataset.filter;
+    gradeFilter = (v === 'teacher' || v === 'general') ? v : Number(v);
     paintGrades();
     paintResults();
   });
@@ -243,19 +253,24 @@ function bind() {
       paint();
       return;
     }
-    const add = e.target.closest('[data-add]');
-    if (add) {
-      const p = parsePerson(add.dataset.add);
-      if (!p.name) return;
-      try {
-        const res = await api.addParticipant(p.name, p.grade, 'student');
-        await loadRoster(true);
-        S.posPicked = person(S.roster, res.participant.id);
-        query = '';
-        toast(res.created ? `${p.name} 님을 명단에 등록했습니다.` : '이미 명단에 있어 그 사람을 골랐습니다.', res.created ? 'good' : '');
-        paint();
-      } catch (err) { toast(err.message, 'bad'); }
+    const add = e.target.closest('[data-add-name]');
+    if (!add) return;
+    const name = add.dataset.addName;
+    const kind = add.dataset.addKind;
+    let grade = add.dataset.addGrade ? Number(add.dataset.addGrade) : null;
+    if (kind === 'student' && !grade) {
+      grade = Number(document.getElementById('pos-add-grade')?.value || 0) || null;
+      if (!grade) { toast('학년을 골라 주세요.', 'bad'); return; }
     }
+    try {
+      const res = await api.addParticipant(name, grade, kind);
+      await loadRoster(true);
+      S.posPicked = person(S.roster, res.participant.id);
+      query = '';
+      const label = kind === 'teacher' ? '교사로' : kind === 'general' ? '일반으로' : `${grade}학년 학생으로`;
+      toast(res.created ? `${name} 님을 ${label} 등록했습니다.` : '이미 명단에 있어 그 사람을 골랐습니다.', res.created ? 'good' : '');
+      paint();
+    } catch (err) { toast(err.message, 'bad'); }
   });
 
   rootEl.querySelector('.menu-tiles')?.addEventListener('click', (e) => {
@@ -354,7 +369,7 @@ async function showHistory() {
     const h = await api.history(S.posPicked.id);
     const wrap = document.createElement('div');
     wrap.className = 'stack';
-    wrap.innerHTML = `<div class="row"><span class="badge cyan">${esc(gradeLabel(h.participant.grade))}</span>
+    wrap.innerHTML = `<div class="row"><span class="badge ${kindBadge(h.participant)}">${esc(kindLabel(h.participant))}</span>
         <b>${esc(h.participant.name)}</b><span class="chip soft">잔액 ${won(h.participant.balance)}</span></div>
       <h3 class="smalltext">충전</h3>
       ${h.charges.length ? `<div class="log">${h.charges.map((c) => `<div class="log-item ${c.status === 'canceled' ? 'canceled' : ''}">

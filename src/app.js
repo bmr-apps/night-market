@@ -18,6 +18,7 @@ export const S = {
   adminSection: 'people',
   adminGrade: 0,
   adminQuery: '',
+  images: new Map(),   // 메뉴 id → data URL (사진은 한 번만 받아 둔다)
   bootError: '',
 };
 
@@ -117,4 +118,44 @@ export function cartCount() {
   let n = 0;
   for (const line of S.posCart.values()) n += line.qty;
   return n;
+}
+
+// ── 메뉴 사진 ────────────────────────────────────────────
+// 사진은 DB(menu_images)에 작게 저장되어 있고, 공개 함수 menu_image()로 받아 data URL 로 보여 준다.
+export async function loadMenuImage(menuId) {
+  if (S.images.has(menuId)) return S.images.get(menuId);
+  let url = null;
+  try {
+    const r = await api.menuImage(menuId);
+    if (r?.data) url = `data:${r.mime || 'image/webp'};base64,${r.data}`;
+  } catch { url = null; }
+  S.images.set(menuId, url);
+  return url;
+}
+
+// 화면을 그린 뒤 사진을 채운다. 화면에 들어온 것만 받는다(스크롤하면 그때).
+export function hydrateThumbs(root) {
+  if (!root) return;
+  const imgs = Array.from(root.querySelectorAll('img[data-thumb]')).filter((img) => !img.getAttribute('src'));
+  if (!imgs.length) return;
+  const fill = async (img) => {
+    if (img.dataset.loaded) return;
+    img.dataset.loaded = '1';
+    const url = await loadMenuImage(Number(img.dataset.thumb));
+    if (url) { img.src = url; img.classList.add('ready'); }
+    else { const box = img.closest('.thumb'); if (box) box.remove(); else img.remove(); }
+  };
+  if (typeof IntersectionObserver === 'undefined') { imgs.forEach(fill); return; }
+  const io = new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      if (!e.isIntersecting) continue;
+      io.unobserve(e.target);
+      fill(e.target);
+    }
+  }, { rootMargin: '240px' });
+  imgs.forEach((img) => io.observe(img));
+}
+
+export function forgetMenuImage(menuId) {
+  S.images.delete(menuId);
 }
