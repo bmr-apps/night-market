@@ -85,8 +85,13 @@ export const api = {
   seedBooths: (booths) => call('seed_booths', { p_booths: booths }),
 
   saveStaff: (email, name, role) => call('save_staff', { p_email: email, p_name: name || null, p_role: role || 'operator' }),
+  // 등록된 회원에서 골라 운영자로 (회원에게 이메일이 없으면 함께 등록한다)
+  saveStaffFromMember: (participantId, role, email) =>
+    call('save_staff_from_participant', { p_participant_id: participantId, p_role: role || 'operator', p_email: email || null }),
   removeStaff: (id) => call('remove_staff', { p_id: id }),
   saveBoothStaff: (boothId, email, name) => call('save_booth_staff', { p_booth_id: boothId, p_email: email, p_name: name || null }),
+  saveBoothStaffFromMember: (boothId, participantId, email) =>
+    call('save_booth_staff_from_participant', { p_booth_id: boothId, p_participant_id: participantId, p_email: email || null }),
   removeBoothStaff: (id) => call('remove_booth_staff', { p_id: id }),
 
   resetEvent: (confirmText) => call('reset_event', { p_confirm: confirmText }),

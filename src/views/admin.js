@@ -4,7 +4,7 @@ import { api } from '../api.js';
 import { SAMPLE_BOOTHS } from '../sample.js';
 import {
   esc, won, num, kindLabel, kindBadge, toast, busy, openModal, confirmAction, downloadCsv,
-  when, parseAmount, matchesName, gradesIn, personKind,
+  when, parseAmount, matchesName, gradesIn, personKind, shortKind,
 } from '../ui.js';
 
 let rootEl = null;
@@ -104,6 +104,7 @@ function paint() {
   </div>`;
 
   paintPeopleFilter();
+  paintStaffLists();
   bind();
 }
 
@@ -326,40 +327,249 @@ function salesSection(o) {
 }
 
 // ── 운영자 ───────────────────────────────────────────────
+// 등록된 회원(참여자 명단)에서 사람을 골라 운영자·부스 담당자로 추가한다.
+// 회원에게 이메일이 없으면 그 자리에서 학교 이메일을 함께 받아(참여자 명단에도 저장) 처리한다.
+const pick = {
+  st: { q: '', kind: 0, role: 'operator', mail: 0 },
+  bs: { q: '', kind: 0, mail: 0 },
+  boothId: null,
+};
+
+function currentBoothId() {
+  if (pick.boothId && S.board.some((b) => b.id === pick.boothId)) return pick.boothId;
+  return S.board[0]?.id ?? null;
+}
+
 function staffSection(o) {
+  pick.boothId = currentBoothId();
   return `<div class="two-col">
     <section class="card">
       <div class="card-head"><h2 class="grow">관리자 · 운영 교사</h2><span class="tiny muted">충전소를 쓸 수 있습니다</span></div>
-      <div class="row">
-        <label class="field grow"><span class="label">이메일</span><input type="email" id="st-email" placeholder="teacher@bmrschool.org"></label>
-        <label class="field grow"><span class="label">이름(선택)</span><input type="text" id="st-name" placeholder="조은길"></label>
-        <label class="field"><span class="label">권한</span><select id="st-role"><option value="operator">운영 교사</option><option value="admin">관리자</option></select></label>
-        <button type="button" class="btn primary" id="st-add">추가</button>
+
+      <div class="member-pick">
+        <div class="row between">
+          <b class="smalltext">등록된 회원에서 골라 추가</b>
+          <label class="field inline"><span class="label">권한</span>
+            <select id="st-role" aria-label="추가할 권한">
+              <option value="operator" ${pick.st.role === 'operator' ? 'selected' : ''}>운영 교사</option>
+              <option value="admin" ${pick.st.role === 'admin' ? 'selected' : ''}>관리자</option>
+            </select></label>
+        </div>
+        ${searchBoxHtml('st', '이름 · 초성 (예: 김나현, ㄱㄴㅎ, 교사 김)')}
+        <div class="row result-filters" id="st-kinds"></div>
+        <div class="pick-list" id="st-list" role="list" aria-label="등록된 회원"></div>
       </div>
-      <div class="table-wrap"><table><thead><tr><th>이메일</th><th>이름</th><th>권한</th><th>연결</th><th></th></tr></thead>
+
+      <button type="button" class="btn tiny ghost manual-toggle" data-manual="st" aria-expanded="false">명단에 없는 사람은 이메일로 직접 추가</button>
+      <div class="manual-row" id="st-manual" hidden>
+        <div class="row">
+          <label class="field grow"><span class="label">이메일</span><input type="email" id="st-email" placeholder="teacher@bmrschool.org" autocomplete="off"></label>
+          <label class="field grow"><span class="label">이름(선택)</span><input type="text" id="st-name" placeholder="조은길" maxlength="30"></label>
+          <label class="field"><span class="label">권한</span><select id="st-role-manual"><option value="operator">운영 교사</option><option value="admin">관리자</option></select></label>
+          <button type="button" class="btn primary" id="st-add">추가</button>
+        </div>
+        <p class="tiny muted">이메일만 등록해 두면 그 계정으로 처음 로그인할 때 자동으로 연결됩니다.</p>
+      </div>
+
+      ${o.staff.length ? `<div class="table-wrap"><table><thead><tr><th>이메일</th><th>이름</th><th>권한</th><th>연결</th><th></th></tr></thead>
         <tbody>${o.staff.map((s) => `<tr><td class="tiny">${esc(s.email)}</td><td>${esc(s.name || '—')}</td>
           <td>${s.role === 'admin' ? '<span class="badge yellow">관리자</span>' : '<span class="badge">운영 교사</span>'}</td>
           <td>${s.linked ? '<span class="badge green">로그인함</span>' : '<span class="tiny muted">첫 로그인 시 연결</span>'}</td>
-          <td class="num"><button type="button" class="btn tiny danger" data-rm-staff="${s.id}">빼기</button></td></tr>`).join('')}</tbody></table></div>
-      <p class="tiny muted">이메일만 등록해 두면 그 계정으로 처음 로그인할 때 자동으로 연결됩니다. BMR APPS 관리자는 이 목록과 상관없이 항상 관리자입니다.</p>
+          <td class="num"><button type="button" class="btn tiny danger" data-rm-staff="${s.id}">빼기</button></td></tr>`).join('')}</tbody></table></div>`
+        : '<p class="smalltext muted">아직 운영자가 없습니다. 위에서 회원을 골라 추가해 주세요.</p>'}
+      <p class="tiny muted">BMR APPS 관리자는 이 목록과 상관없이 항상 관리자입니다.</p>
     </section>
 
     <section class="card">
       <div class="card-head"><h2 class="grow">부스 담당자</h2><span class="tiny muted">담당 부스만 POS 결제</span></div>
-      <div class="row">
-        <label class="field grow"><span class="label">부스</span><select id="bs-booth">${S.board.map((b) => `<option value="${b.id}">${esc(b.name)}</option>`).join('')}</select></label>
-        <label class="field grow"><span class="label">이메일</span><input type="email" id="bs-email" placeholder="student@bmrschool.org"></label>
-        <label class="field grow"><span class="label">이름(선택)</span><input type="text" id="bs-name" placeholder="김이삭"></label>
-        <button type="button" class="btn primary" id="bs-add">추가</button>
+
+      <label class="field"><span class="label">부스</span>
+        <select id="bs-booth">${S.board.map((b) => `<option value="${b.id}" ${currentBoothId() === b.id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label>
+
+      <div class="member-pick">
+        <div class="row between"><b class="smalltext">등록된 회원에서 골라 담당 추가</b></div>
+        ${searchBoxHtml('bs', '이름 · 초성 (예: 김이삭, ㄱㅇㅅ, 10학년)')}
+        <div class="row result-filters" id="bs-kinds"></div>
+        <div class="pick-list" id="bs-list" role="list" aria-label="등록된 회원"></div>
       </div>
-      <div class="table-wrap"><table><thead><tr><th>부스</th><th>이메일</th><th>이름</th><th>연결</th><th></th></tr></thead>
+
+      <button type="button" class="btn tiny ghost manual-toggle" data-manual="bs" aria-expanded="false">명단에 없는 사람은 이메일로 직접 추가</button>
+      <div class="manual-row" id="bs-manual" hidden>
+        <div class="row">
+          <label class="field grow"><span class="label">이메일</span><input type="email" id="bs-email" placeholder="student@bmrschool.org" autocomplete="off"></label>
+          <label class="field grow"><span class="label">이름(선택)</span><input type="text" id="bs-name" placeholder="김이삭" maxlength="30"></label>
+          <button type="button" class="btn primary" id="bs-add">추가</button>
+        </div>
+        <p class="tiny muted">부스 담당 학생은 그 부스의 결제·메뉴 관리만 할 수 있고, 충전소는 쓸 수 없습니다.</p>
+      </div>
+
+      ${o.booth_staff.length ? `<div class="table-wrap"><table><thead><tr><th>부스</th><th>이메일</th><th>이름</th><th>연결</th><th></th></tr></thead>
         <tbody>${o.booth_staff.map((b) => `<tr><td class="tiny">${esc(b.booth)}</td><td class="tiny">${esc(b.email)}</td>
           <td>${esc(b.name || '—')}</td>
           <td>${b.linked ? '<span class="badge green">로그인함</span>' : '<span class="tiny muted">첫 로그인 시 연결</span>'}</td>
-          <td class="num"><button type="button" class="btn tiny danger" data-rm-booth-staff="${b.id}">빼기</button></td></tr>`).join('')}</tbody></table></div>
-      <p class="tiny muted">부스 담당 학생은 그 부스의 결제·메뉴 관리만 할 수 있고, 충전소는 쓸 수 없습니다.</p>
+          <td class="num"><button type="button" class="btn tiny danger" data-rm-booth-staff="${b.id}">빼기</button></td></tr>`).join('')}</tbody></table></div>`
+        : `<p class="smalltext muted">${S.board.length ? '아직 부스 담당자가 없습니다. 위에서 회원을 골라 추가해 주세요.' : '부스를 먼저 만들어 주세요(부스·메뉴 탭).'}</p>`}
     </section>
   </div>`;
+}
+
+function searchBoxHtml(which, placeholder) {
+  return `<div class="search-box">
+    <span class="mag" aria-hidden="true"><svg viewBox="0 0 20 20" width="18" height="18"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="#121212" stroke-width="2"/><path d="M12.8 12.8 17 17" stroke="#121212" stroke-width="2"/></svg></span>
+    <input type="search" id="${which}-q" placeholder="${esc(placeholder)}" value="${esc(pick[which].q)}" aria-label="등록된 회원 찾기" autocomplete="off">
+  </div>`;
+}
+
+function paintStaffLists() {
+  for (const which of ['st', 'bs']) { paintKindFilter(which); paintMemberRows(which); }
+}
+
+function paintKindFilter(which) {
+  const box = document.getElementById(`${which}-kinds`);
+  if (!box) return;
+  const grades = gradesIn(S.overview?.participants);
+  const item = (value, label) => `<button type="button" data-mkind="${value}" aria-pressed="${String(pick[which].kind) === String(value)}">${label}</button>`;
+  box.innerHTML = `<div class="seg" role="group" aria-label="회원 구르기">${item(0, '전체')}${grades.map((g) => item(g, `${g}학년`)).join('')}${item('teacher', '교사')}${item('general', '일반')}</div>`;
+}
+
+function memberCandidates(which) {
+  const state = pick[which];
+  return (S.overview?.participants || []).filter((p) => {
+    if (state.kind === 'teacher' || state.kind === 'general') {
+      if (p.grade) return false;
+      if (personKind(p) !== state.kind) return false;
+    } else if (state.kind && p.grade !== state.kind) return false;
+    return matchesName(p.name, state.q);
+  });
+}
+
+function paintMemberRows(which) {
+  const box = document.getElementById(`${which}-list`);
+  if (!box || !S.overview) return;
+  const people = S.overview.participants || [];
+  if (!people.length) {
+    box.innerHTML = '<div class="pick-empty">등록된 회원이 없습니다.<br>‘도구’ 탭에서 명단을 먼저 등록하거나 아래 <b>이메일로 직접 추가</b>를 쓰세요.</div>';
+    return;
+  }
+  const list = memberCandidates(which);
+  const shown = list.slice(0, 60);
+  if (!shown.length) {
+    box.innerHTML = `<div class="pick-empty">${pick[which].q.trim() || pick[which].kind ? '해당하는 회원이 없습니다.' : '회원이 없습니다.'}</div>`;
+    return;
+  }
+  const staffEmails = new Set((S.overview.staff || []).map((s) => String(s.email || '').toLowerCase()));
+  const boothId = currentBoothId();
+  const boothMails = new Set((S.overview.booth_staff || [])
+    .filter((b) => Number(b.booth_id) === Number(boothId))
+    .map((b) => String(b.email || '').toLowerCase()));
+  box.innerHTML = shown.map((p) => memberRowHtml(which, p, { staffEmails, boothMails })).join('')
+    + (list.length > shown.length ? `<div class="pick-empty">… ${num(list.length - shown.length)}명 더 있습니다. 이름으로 찾아 주세요.</div>` : '');
+}
+
+function memberRowHtml(which, p, ctx) {
+  const mail = String(p.email || '').trim();
+  const who = `<span class="gr">${esc(shortKind(p))}</span><span class="nm">${esc(p.name)}</span>`;
+  const mailEl = mail ? `<span class="mail">${esc(mail)}</span>` : '<span class="mail off">이메일 미등록</span>';
+
+  if (pick[which].mail === p.id) {
+    return `<div class="pick-row mailbox">
+      <span class="gr">${esc(shortKind(p))}</span><span class="nm">${esc(p.name)}</span>${mailEl}
+      <div class="mail-edit">
+        <input type="email" id="${which}-mail-${p.id}" placeholder="student@bmrschool.org" aria-label="${esc(p.name)} 학교 이메일" autocomplete="off">
+        <button type="button" class="btn tiny primary" data-madd-email="${p.id}">저장하고 추가</button>
+        <button type="button" class="btn tiny ghost" data-mcancel="${p.id}">취소</button>
+      </div>
+      <p class="tiny muted">이 이메일은 참여자 명단의 <b>내 지갑 이메일</b>에도 함께 저장됩니다.</p>
+    </div>`;
+  }
+
+  const already = mail
+    ? (which === 'st' ? ctx.staffEmails.has(mail.toLowerCase()) : ctx.boothMails.has(mail.toLowerCase()))
+    : false;
+  const stateBadge = already
+    ? `<span class="badge soft">${which === 'st' ? '이미 운영자' : '이 부스 담당'}</span>`
+    : '';
+  const label = mail
+    ? (already && which === 'st' ? '권한 바꾸기' : which === 'st' ? '추가' : '담당 추가')
+    : '이메일 넣고 추가';
+  const attr = mail ? `data-madd="${p.id}"` : `data-mmail="${p.id}"`;
+  return `<div class="pick-row">${who}${mailEl}${stateBadge}
+    <span class="act"><button type="button" class="btn tiny ${already ? '' : 'primary'}" ${attr}>${label}</button></span>
+  </div>`;
+}
+
+async function addFromMember(which, participantId, mail, btn) {
+  const p = (S.overview?.participants || []).find((x) => x.id === participantId);
+  if (!p) return;
+  const boothId = currentBoothId();
+  const role = which === 'st' ? (document.getElementById('st-role')?.value || pick.st.role || 'operator') : null;
+  if (which === 'bs' && !boothId) { toast('부스를 먼저 골라 주세요.', 'bad'); return; }
+  await busy(btn, async () => {
+    try {
+      const res = which === 'st'
+        ? await api.saveStaffFromMember(p.id, role, mail || null)
+        : await api.saveBoothStaffFromMember(boothId, p.id, mail || null);
+      pick[which].mail = 0;
+      pick[which].q = '';
+      const boothName = S.board.find((b) => b.id === boothId)?.name || '';
+      const mailNote = res?.email_added ? ' 참여자 이메일도 함께 등록했습니다.' : '';
+      await refresh();
+      if (which === 'st') toast(`${p.name} 님을 ${role === 'admin' ? '관리자' : '운영 교사'}로 추가했습니다.${mailNote}`, 'good');
+      else toast(`${p.name} 님을 ‘${boothName}’ 부스 담당으로 추가했습니다.${mailNote}`, 'good');
+    } catch (err) { toast(err.message, 'bad'); }
+  });
+}
+
+function bindStaffPickers() {
+  for (const which of ['st', 'bs']) {
+    document.getElementById(`${which}-q`)?.addEventListener('input', (e) => {
+      pick[which].q = e.target.value;
+      paintMemberRows(which);
+    });
+    document.getElementById(`${which}-kinds`)?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-mkind]');
+      if (!btn) return;
+      const v = btn.dataset.mkind;
+      pick[which].kind = (v === 'teacher' || v === 'general') ? v : Number(v);
+      paintKindFilter(which);
+      paintMemberRows(which);
+    });
+    document.getElementById(`${which}-list`)?.addEventListener('click', (e) => {
+      const add = e.target.closest('[data-madd]');
+      if (add) { addFromMember(which, Number(add.dataset.madd), null, add); return; }
+      const needMail = e.target.closest('[data-mmail]');
+      if (needMail) {
+        const id = Number(needMail.dataset.mmail);
+        pick[which].mail = id;
+        paintMemberRows(which);
+        setTimeout(() => document.getElementById(`${which}-mail-${id}`)?.focus(), 30);
+        return;
+      }
+      const save = e.target.closest('[data-madd-email]');
+      if (save) {
+        const id = Number(save.dataset.maddEmail);
+        const input = document.getElementById(`${which}-mail-${id}`);
+        const mail = input?.value.trim() || '';
+        if (!mail.includes('@')) { toast('이메일을 정확히 적어 주세요.', 'bad'); input?.focus(); return; }
+        addFromMember(which, id, mail, save);
+        return;
+      }
+      const cancel = e.target.closest('[data-mcancel]');
+      if (cancel) { pick[which].mail = 0; paintMemberRows(which); }
+    });
+  }
+  document.getElementById('st-role')?.addEventListener('change', (e) => { pick.st.role = e.target.value; });
+  document.getElementById('bs-booth')?.addEventListener('change', (e) => {
+    pick.boothId = Number(e.target.value);
+    paintMemberRows('bs');
+  });
+  document.querySelectorAll('[data-manual]').forEach((btn) => btn.addEventListener('click', () => {
+    const box = document.getElementById(`${btn.dataset.manual}-manual`);
+    if (!box) return;
+    box.hidden = !box.hidden;
+    btn.setAttribute('aria-expanded', String(!box.hidden));
+    if (!box.hidden) box.querySelector('input')?.focus();
+  }));
 }
 
 // ── 도구 ─────────────────────────────────────────────────
@@ -432,7 +642,7 @@ function bind() {
   document.getElementById('st-add')?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
     const email = document.getElementById('st-email').value.trim();
     const name = document.getElementById('st-name').value.trim();
-    const role = document.getElementById('st-role').value;
+    const role = document.getElementById('st-role-manual').value;
     if (!email) { toast('이메일을 적어 주세요.', 'bad'); return; }
     try { await api.saveStaff(email, name, role); await refresh(); toast('운영자를 추가했습니다.', 'good'); }
     catch (err) { toast(err.message, 'bad'); }
@@ -491,6 +701,8 @@ function bind() {
       });
     } catch (err) { toast(err.message, 'bad'); }
   });
+
+  bindStaffPickers();
 
   rootEl.removeEventListener('click', onRootClick);
   rootEl.addEventListener('click', onRootClick);

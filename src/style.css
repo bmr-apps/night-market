@@ -352,6 +352,28 @@ tfoot td { font-weight: 900; background: #fbf9f2; border-top: var(--line); }
 .seg button[aria-pressed="true"] { background: var(--ink); color: #fff; }
 .list-reset { list-style: none; margin: 0; padding: 0; }
 
+/* ── 운영자: 등록된 회원에서 고르기 ──────────────────── */
+.field.inline { flex: 0 0 auto; }
+.field.inline select { width: auto; min-width: 108px; padding: 6px 8px; font-size: 14px; }
+.member-pick { display: flex; flex-direction: column; gap: 8px; border: var(--line); background: #fbf9f2; padding: 10px; margin-bottom: 10px; }
+.member-pick .result-filters { margin: 0; }
+.pick-list { border: var(--line); background: #fff; max-height: 264px; overflow-y: auto; }
+.pick-row { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-bottom: 1.5px solid #e2dccd; flex-wrap: wrap; }
+.pick-row:last-child { border-bottom: 0; }
+.pick-row .gr { font-size: 11px; font-weight: 800; border: 1.5px solid var(--ink); padding: 0 5px; background: #efeadb; }
+.pick-row .nm { font-weight: 850; }
+.pick-row .mail { font-size: 11px; font-weight: 700; color: var(--ink-soft); min-width: 0; flex: 1 1 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-row .mail.off { color: #c22a12; }
+.pick-row .act { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+.pick-row.mailbox { background: #fffdf2; }
+.pick-row.mailbox .tiny.muted { flex: 1 1 100%; margin: 0; }
+.mail-edit { display: flex; gap: 6px; align-items: center; flex: 1 1 260px; flex-wrap: wrap; }
+.mail-edit input { padding: 6px 8px; font-size: 14px; flex: 1 1 160px; }
+.pick-empty { padding: 14px 12px; text-align: center; font-size: 13px; font-weight: 600; color: var(--ink-soft); }
+.manual-toggle { margin: 2px 0 10px; }
+.manual-row { border: var(--line); background: #fff; padding: 10px; margin: 8px 0 12px; }
+.manual-row .row .field { min-width: 120px; }
+
 /* ── 작은 화면 ────────────────────────────────────────── */
 @media (max-width: 860px) {
   .pos-grid { grid-template-columns: 1fr; }
