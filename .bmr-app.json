@@ -1,0 +1,12 @@
+{
+  "slug": "night-market",
+  "name": "별무리 야시장",
+  "schema": "night_market",
+  "db_role": "night_market_dev",
+  "bucket": "night-market",
+  "function": "night-market-fn",
+  "secret_prefix": "NIGHT_MARKET_",
+  "supabase_ref": "psupfmarnyxontorftio",
+  "url": "https://apps.bmrschool.net/night-market/",
+  "template": "bmr-app-templates v2"
+}
