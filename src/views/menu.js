@@ -1,6 +1,7 @@
 // 메뉴판 / 홈 — 부스 카드, 오늘의 요약, 내 잔액
-import { S, hook, canPos } from '../app.js';
-import { esc, won, num, gradeLabel, openModal, when } from '../ui.js';
+import { api } from '../api.js';
+import { S, hook, canPos, loadMe } from '../app.js';
+import { esc, won, num, gradeLabel, openModal, when, toast } from '../ui.js';
 
 function star(x, y, r = 6) {
   return `<path d="M${x} ${y - r}L${x + r * 0.3} ${y - r * 0.3}L${x + r} ${y}L${x + r * 0.3} ${y + r * 0.3}L${x} ${y + r}L${x - r * 0.3} ${y + r * 0.3}L${x - r} ${y}L${x - r * 0.3} ${y - r * 0.3}Z" fill="#ffdc1a" stroke="#121212" stroke-width="2"/>`;
@@ -115,6 +116,15 @@ export function render(root) {
     </section>
 
     ${walletBlock}
+    ${(me?.signed_in && !me.is_admin && me.bootstrap_needed) ? `<section class="card" aria-label="첫 관리자 등록">
+      <div class="row between">
+        <div>
+          <b>아직 이 앱의 관리자가 없습니다.</b>
+          <p class="smalltext muted">학교 계정(@bmrschool.org)이나 BMR APPS 승인 개발자라면 지금 로그인한 계정을 첫 관리자로 등록할 수 있습니다.</p>
+        </div>
+        <button type="button" class="btn primary" data-act="claim-admin">이 계정을 관리자로</button>
+      </div>
+    </section>` : ''}
 
     <section>
       <div class="card-head">
@@ -136,9 +146,23 @@ export function render(root) {
     if (action === 'wallet') { hook.go('wallet'); return; }
     if (action === 'go-pos') { hook.go('pos'); return; }
     if (action === 'go-menu') { document.querySelector('.booth-grid')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    if (action === 'claim-admin') { claimAdmin(event.target.closest('[data-act]')); return; }
     const card = event.target.closest('[data-booth]');
     if (card) showBooth(Number(card.dataset.booth));
   };
+}
+
+async function claimAdmin(button) {
+  if (button) { button.disabled = true; button.textContent = '등록 중…'; }
+  try {
+    await api.claimAdmin();
+    await loadMe();
+    toast('관리자로 등록했습니다. [통계·관리] 탭이 열렸습니다.', 'good');
+    hook.go('admin');
+  } catch (err) {
+    toast(err.message, 'bad');
+    if (button) { button.disabled = false; button.textContent = '이 계정을 관리자로'; }
+  }
 }
 
 function showBooth(id) {
