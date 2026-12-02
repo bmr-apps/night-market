@@ -68,6 +68,10 @@ export const api = {
     p_kind: row.kind ?? null, p_email: row.email ?? null,
   }),
 
+  // 관리자: 참여자 삭제 전 요약(충전·주문 건수·잔액)과 삭제
+  participantUsage: (id) => call('admin_participant_usage', { p_id: id }),
+  deleteParticipant: (id) => call('admin_delete_participant', { p_id: id }),
+
   admin: (seasonId = null) => call('admin_overview', { p_season_id: seasonId ?? null }),
 
   // 시즌(회차) — 지난 시즌은 조회·CSV만, 새 시즌은 빈 장부로 시작

@@ -35,4 +35,6 @@ Claude Code 를 쓴다면 같은 내용이 `CLAUDE.md` 에도 있습니다.
 
 - `npm run build` 성공 (타입 오류 0건)
 - `node scripts/bmr-check.mjs` 경고 0건
+- 공용 주소 점검 (경고): `node scripts/bmr-check.mjs`
+- 함수 시험: `npm test` (supabase/migrations 를 메모리 PostgreSQL(PGlite)에 올려 회원 추가·수정·삭제를 시험합니다. DB·비밀번호 필요 없음)
 - 서버 함수를 고쳤으면 `deno check` 통과

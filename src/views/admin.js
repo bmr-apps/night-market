@@ -2,8 +2,9 @@
 import { S, canAdmin, loadOverview, loadSeasons, pickAdminSeason, loadBoard, loadSummary, loadRoster, resetEventState, loadMenuImage, forgetMenuImage } from '../app.js';
 import { api } from '../api.js';
 import { SAMPLE_BOOTHS } from '../sample.js';
+import { participantDraft, deleteWarning } from '../participant.js';
 import {
-  esc, won, num, kindLabel, kindBadge, toast, busy, openModal, confirmAction, downloadCsv,
+  esc, won, num, kindLabel, kindBadge, toast, busy, openModal, closeModal, confirmAction, downloadCsv,
   when, parseAmount, matchesName, gradesIn, personKind, shortKind,
 } from '../ui.js';
 
@@ -55,6 +56,8 @@ function onRootClick(e) {
   if (seasonOpen) { openSeason(Number(seasonOpen.dataset.seasonOpen), seasonOpen); return; }
   const csv = e.target.closest('[data-csv]');
   if (csv) { exportParticipants(); return; }
+  const addPerson = e.target.closest('[data-add-participant]');
+  if (addPerson) { participantNewForm(addPerson); return; }
   const edit = e.target.closest('[data-menu-edit]');
   if (edit) { menuForm(Number(edit.dataset.menuEdit)); return; }
   const sold = e.target.closest('[data-sold]');
@@ -64,7 +67,9 @@ function onRootClick(e) {
   const boothEdit = e.target.closest('[data-booth-edit]');
   if (boothEdit) { boothForm(Number(boothEdit.dataset.boothEdit)); return; }
   const hist = e.target.closest('[data-history]');
-  if (hist && !e.target.closest('[data-email-edit]')) { showHistory(Number(hist.dataset.history)); return; }
+  if (hist && !e.target.closest('[data-email-edit], [data-edit-participant], [data-del-participant]')) {
+    showHistory(Number(hist.dataset.history)); return;
+  }
   const cancelOrder = e.target.closest('[data-cancel-order]');
   if (cancelOrder) { cancelOrderById(Number(cancelOrder.dataset.cancelOrder)); return; }
   const cancelCharge = e.target.closest('[data-cancel-charge]');
@@ -237,7 +242,8 @@ function peopleSection(o) {
   return `<section class="card">
     <div class="card-head">
       <h2 class="grow">참여자별 현황</h2>
-      <span class="tiny muted">${readOnly ? '보관된 시즌입니다 — 조회와 CSV 내려받기만 됩니다' : '이메일 칸을 누르면 구분·이름·학년·내 지갑 이메일을 고칠 수 있습니다'}</span>
+      <span class="tiny muted">${readOnly ? '보관된 시즌입니다 — 조회와 CSV 내려받기만 됩니다' : '줄의 [수정]으로 정보를 고치고 [삭제]로 명단에서 뺍니다'}</span>
+      ${readOnly ? '' : '<button type="button" class="btn small primary" data-add-participant>회원 추가</button>'}
       <button type="button" class="btn small" data-csv>CSV 내려받기</button>
     </div>
     <div class="row">
@@ -245,7 +251,7 @@ function peopleSection(o) {
     </div>
     <div class="row result-filters"><div id="pp-grades" class="seg" role="group" aria-label="구분 거르기"></div></div>
     <div class="table-wrap table-scroll" id="pp-table"></div>
-    <p class="tiny muted">행을 누르면 그 사람의 충전·구매 이력이 열립니다. 잔액은 충전 − 사용으로 자동 계산됩니다.</p>
+    <p class="tiny muted">행을 누르면 그 사람의 충전·구매 이력이 열립니다. 잔액은 충전 − 사용으로 자동 계산됩니다.${readOnly ? '' : ' 삭제하면 그 사람의 충전·주문 기록도 함께 지워집니다.'}</p>
   </section>`;
 }
 
@@ -274,7 +280,7 @@ function paintPeopleTable() {
     return;
   }
   box.innerHTML = `<table><thead><tr>
-      <th>구분</th><th>이름</th><th>내 지갑 이메일</th><th class="num">충전</th><th class="num">사용</th><th class="num">잔액</th><th class="num">주문</th><th>최근</th>
+      <th>구분</th><th>이름</th><th>내 지갑 이메일</th><th class="num">충전</th><th class="num">사용</th><th class="num">잔액</th><th class="num">주문</th><th>최근</th><th></th>
     </tr></thead><tbody>${rows.map((p) => `<tr data-history="${p.id}" tabindex="0" role="button" aria-label="${esc(p.name)} 이력 열기">
       <td><span class="badge ${kindBadge(p)}">${esc(kindLabel(p))}</span></td>
       <td><b>${esc(p.name)}</b></td>
@@ -288,12 +294,14 @@ function paintPeopleTable() {
       <td class="num"><b>${won(p.balance)}</b></td>
       <td class="num">${num(p.orders)}</td>
       <td class="tiny muted">${p.last_at && new Date(p.last_at).getFullYear() > 1971 ? when(p.last_at) : '—'}</td>
+      <td class="num nowrap">${readOnly ? '' : `<button type="button" class="btn tiny" data-edit-participant="${p.id}" aria-label="${esc(p.name)} 정보 수정">수정</button>
+        <button type="button" class="btn tiny danger" data-del-participant="${p.id}" aria-label="${esc(p.name)} 삭제">삭제</button>`}</td>
     </tr>`).join('')}</tbody>
     <tfoot><tr><td colspan="3">합계 ${num(rows.length)}명</td>
       <td class="num">${won(rows.reduce((s, p) => s + Number(p.charged), 0))}</td>
       <td class="num">${won(rows.reduce((s, p) => s + Number(p.spent), 0))}</td>
       <td class="num">${won(rows.reduce((s, p) => s + Number(p.balance), 0))}</td>
-      <td colspan="2"></td></tr></tfoot></table>`;
+      <td colspan="3"></td></tr></tfoot></table>`;
 }
 
 function exportParticipants() {
@@ -343,6 +351,12 @@ function participantForm(id) {
   const save = document.createElement('button');
   save.type = 'button'; save.className = 'btn primary'; save.textContent = '저장';
   foot.append(cancel, save);
+  if (!readOnly) {
+    const del = document.createElement('button');
+    del.type = 'button'; del.className = 'btn danger'; del.textContent = '삭제';
+    del.addEventListener('click', () => { closeModal(); deleteParticipantFlow(p.id, del); });
+    foot.prepend(del);
+  }
 
   const kindSel = document.getElementById('pf-kind');
   const gradeSel = document.getElementById('pf-grade');
@@ -367,6 +381,92 @@ function participantForm(id) {
       toast('참여자 정보를 저장했습니다.', 'good');
     } catch (err) { toast(err.message, 'bad'); }
   }));
+}
+
+// 회원 한 명 추가 — 관리자·운영 교사 모두 된다. 이미 있는 회원이면 그 사실을 알려 준다.
+function participantNewForm() {
+  const all = S.overview?.participants || [];
+  const grades = Array.from(new Set([7, 8, 9, 10, 11, 12, ...gradesIn(all)])).sort((a, b) => a - b);
+  const wrap = document.createElement('div');
+  wrap.className = 'stack';
+  wrap.innerHTML = `<p class="smalltext muted">명단에 한 사람을 더합니다. 내 지갑 이메일을 적으면 그 계정으로 로그인했을 때 이 사람의 잔액·내역이 보입니다.</p>
+    <label class="field"><span class="label">이름</span>
+      <input type="text" id="pn-name" maxlength="30" placeholder="예: 김이삭" autocomplete="off"></label>
+    <div class="row">
+      <label class="field grow"><span class="label">구분</span>
+        <select id="pn-kind">
+          <option value="student">학생(학년)</option>
+          <option value="teacher">교사</option>
+          <option value="general">일반</option>
+        </select></label>
+      <label class="field grow"><span class="label">학년</span>
+        <select id="pn-grade">
+          ${grades.map((g) => `<option value="${g}" ${g === 10 ? 'selected' : ''}>${g}학년</option>`).join('')}
+        </select></label>
+    </div>
+    <label class="field"><span class="label">내 지갑 이메일 (선택)</span>
+      <input type="email" id="pn-email" placeholder="student@bmrschool.org" autocomplete="off"></label>
+    <p class="tiny muted">같은 이름·구분의 회원이 이미 있으면 새로 만들지 않고 그 사실을 알려 줍니다. 이메일 하나에는 지갑 하나만 연결됩니다.</p>`;
+
+  openModal({ title: '회원 추가', body: wrap, actions: [] });
+  const foot = document.getElementById('modal-foot');
+  foot.hidden = false;
+  foot.innerHTML = '';
+  const cancel = document.createElement('button');
+  cancel.type = 'button'; cancel.className = 'btn ghost'; cancel.textContent = '닫기';
+  cancel.addEventListener('click', closeModal);
+  const save = document.createElement('button');
+  save.type = 'button'; save.className = 'btn primary'; save.textContent = '명단에 추가';
+  foot.append(cancel, save);
+
+  const kindSel = document.getElementById('pn-kind');
+  const gradeSel = document.getElementById('pn-grade');
+  kindSel?.addEventListener('change', () => { gradeSel.disabled = kindSel.value !== 'student'; });
+  document.getElementById('pn-name')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') save.click(); });
+
+  save.addEventListener('click', () => busy(save, async () => {
+    const draft = participantDraft({
+      name: document.getElementById('pn-name')?.value,
+      kind: kindSel?.value,
+      grade: gradeSel?.value,
+      email: document.getElementById('pn-email')?.value,
+    });
+    if (!draft.ok) { toast(draft.error, 'bad'); return; }
+    const { name, kind, grade, email } = draft.payload;
+    try {
+      const res = await api.addParticipant(name, grade, kind, email);
+      closeModal();
+      await refresh();
+      if (res?.created) {
+        const label = kind === 'teacher' ? '교사로' : kind === 'general' ? '일반으로' : `${grade}학년 학생으로`;
+        toast(`${name} 님을 ${label} 명단에 넣었습니다.`, 'good');
+      } else {
+        toast(`${name} 님은 이미 명단에 있습니다 — 목록의 [수정]에서 정보를 고칠 수 있습니다.`);
+      }
+    } catch (err) { toast(err.message, 'bad'); }
+  }));
+}
+
+// 회원 삭제 — 지우기 전에 서버에서 충전·주문 건수와 잔액을 받아 숫자로 경고한다.
+async function deleteParticipantFlow(id, btn) {
+  await busy(btn, async () => {
+    let usage;
+    try {
+      usage = await api.participantUsage(id);
+    } catch (err) { toast(err.message, 'bad'); return; }
+    if (usage?.writable === false) { toast('보관된 시즌의 회원은 지울 수 없습니다.', 'bad'); return; }
+    const warn = deleteWarning(usage);
+    const ok = await confirmAction({ title: warn.title, body: warn.body, okLabel: warn.okLabel, danger: warn.danger });
+    if (!ok) return;
+    try {
+      const res = await api.deleteParticipant(id);
+      await refresh();
+      const gone = [];
+      if (Number(res?.deleted_charges)) gone.push(`충전 ${num(res.deleted_charges)}건`);
+      if (Number(res?.deleted_orders)) gone.push(`주문 ${num(res.deleted_orders)}건`);
+      toast(`${res?.name || '회원'} 님을 명단에서 삭제했습니다${gone.length ? ` · ${gone.join('·')}도 함께 지움` : ''}.`, 'good');
+    } catch (err) { toast(err.message, 'bad'); }
+  });
 }
 
 // ── 부스·메뉴 ────────────────────────────────────────────
@@ -817,7 +917,11 @@ function bind() {
   });
   document.getElementById('pp-table')?.addEventListener('click', (e) => {
     const mail = e.target.closest('[data-email-edit]');
-    if (mail) { participantForm(Number(mail.dataset.emailEdit)); return; }
+    if (mail) { e.stopPropagation(); participantForm(Number(mail.dataset.emailEdit)); return; }
+    const edit = e.target.closest('[data-edit-participant]');
+    if (edit) { e.stopPropagation(); participantForm(Number(edit.dataset.editParticipant)); return; }
+    const del = e.target.closest('[data-del-participant]');
+    if (del) { e.stopPropagation(); deleteParticipantFlow(Number(del.dataset.delParticipant), del); return; }
     const row = e.target.closest('[data-history]');
     if (row) showHistory(Number(row.dataset.history));
   });
