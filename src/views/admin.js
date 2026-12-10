@@ -971,7 +971,9 @@ function bind() {
       updatePreview();
       await refresh();
       const emails = res.email_set ? ` · 이메일 ${res.email_set}건` : '';
-      toast(`${res.added}명 등록(학생 ${res.students}·교사 ${res.teachers}·일반 ${res.general}) · ${res.skipped}명은 이미 있음${emails} · ${res.charged}명 충전(${won(res.charged_amount)})`, 'good');
+      const mailSkip = Number(res.email_skipped) ? ` · 이메일 겹쳐 건너뜀 ${num(res.email_skipped)}건` : '';
+      const capped = Number(res.capped) ? ` · 100만원으로 조정 ${num(res.capped)}명` : '';
+      toast(`${res.added}명 등록(학생 ${res.students}·교사 ${res.teachers}·일반 ${res.general}) · ${res.skipped}명은 이미 있음${emails}${mailSkip} · ${res.charged}명 충전(${won(res.charged_amount)})${capped}`, 'good');
     } catch (err) { toast(err.message, 'bad'); }
   }));
 
@@ -1113,13 +1115,21 @@ function boothForm(id) {
     } catch (err) { toast(err.message, 'bad'); }
   }));
   foot.append(cancel, save);
-  document.getElementById('bf-del')?.addEventListener('click', async () => {
-    try {
-      await api.deleteBooth(booth.id);
-      document.getElementById('modal').hidden = true;
-      await refresh();
-      toast('부스를 삭제했습니다.', 'good');
-    } catch (err) { toast(err.message, 'bad'); }
+  document.getElementById('bf-del')?.addEventListener('click', async (e) => {
+    const ok = await confirmAction({
+      title: '이 부스 삭제',
+      body: `<p><b>${esc(booth.name)}</b> 부스와 그 메뉴 ${num(booth.menus.length)}개를 지웁니다.</p><p class="smalltext muted">주문 기록이 있는 부스는 지울 수 없습니다(마감으로 두세요). 되돌릴 수 없습니다.</p>`,
+      okLabel: '삭제', danger: true,
+    });
+    if (!ok) return;
+    await busy(e.currentTarget, async () => {
+      try {
+        await api.deleteBooth(booth.id);
+        document.getElementById('modal').hidden = true;
+        await refresh();
+        toast('부스를 삭제했습니다.', 'good');
+      } catch (err) { toast(err.message, 'bad'); }
+    });
   });
 }
 
@@ -1207,7 +1217,8 @@ function menuForm(menuId, boothId) {
         name: document.getElementById('mf-name').value.trim(),
         price: Number(document.getElementById('mf-price').value) || null,
         sold_out: document.getElementById('mf-sold').checked,
-        image_url: menu?.image_url ?? null,
+        // 사진 없애기를 눌렀으면 밖의 사진 주소(image_url)도 함께 지운다
+        image_url: cleared ? '' : (menu?.image_url ?? null),
       });
       const id = saved?.id || menu?.id;
       if (id && picked) {
