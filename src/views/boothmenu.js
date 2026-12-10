@@ -44,13 +44,14 @@ function paint() {
       관리자에게 부스 담당자 등록을 요청해 주세요. (등록된 이메일로 로그인하면 자동으로 이어집니다)</div>`;
     return;
   }
+  const isAdmin = Boolean(S.me?.is_admin);
   if (!booths.some((b) => Number(b.id) === Number(pickedBoothId))) pickedBoothId = booths[0].id;
   const booth = booths.find((b) => Number(b.id) === Number(pickedBoothId)) || booths[0];
   const menus = (booth.menus || []).slice().sort((a, c) => a.sort - c.sort || a.id - c.id);
 
   rootEl.innerHTML = `<div class="stack">
     <div class="row between">
-      <div class="section-title"><h1>메뉴 관리</h1><span class="muted">내 부스 메뉴를 직접 고칩니다</span></div>
+      <div class="section-title"><h1>메뉴 관리</h1><span class="muted">${isAdmin ? '부스 메뉴를 바로 고칩니다' : '내 부스 메뉴를 직접 고칩니다'}</span></div>
       <button type="button" class="btn small ghost" data-reload>새로고침</button>
     </div>
 
@@ -73,7 +74,8 @@ function paint() {
         : `<div class="empty"><b>아직 메뉴가 없습니다</b>[메뉴 추가]를 눌러 이름과 가격을 넣어 주세요.</div>`}
     </section>
 
-    <p class="smalltext muted">내 부스 메뉴만 고칠 수 있습니다. 가격·이름·품절·사진은 바로 손님 메뉴판에 반영됩니다.
+    <p class="smalltext muted">${isAdmin ? '관리자는 모든 부스 메뉴를 고칠 수 있습니다.' : '내 부스 메뉴만 고칠 수 있습니다.'}
+      가격·이름·품절·사진은 바로 손님 메뉴판에 반영됩니다.
       지난 시즌 메뉴는 고칠 수 없고, 지운 메뉴의 지난 주문 기록은 그대로 남습니다.</p>
   </div>`;
 
