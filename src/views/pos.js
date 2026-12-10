@@ -1,5 +1,5 @@
 // 부스 POS — 참여자 찾기 → 메뉴 담기 → 선결제(잔액 부족하면 결제 불가)
-import { S, canPos, defaultBoothId, loadRoster, loadPosRecent, loadSummary, cartTotal, cartItems, cartCount, hydrateThumbs } from '../app.js';
+import { S, canPos, canManageMenus, defaultBoothId, loadRoster, loadPosRecent, loadSummary, cartTotal, cartItems, cartCount, hydrateThumbs } from '../app.js';
 import { api } from '../api.js';
 import { esc, won, num, kindLabel, kindBadge, shortKind, matchesName, busy, toast, openModal, when, gradesIn, parsePersonInput, existsIn, addPanelHtml } from '../ui.js';
 
@@ -17,6 +17,7 @@ function onRootClick(e) {
   if (act === 'clear-cart') { S.posCart.clear(); paint(); return; }
   if (act === 'unpick') { S.posPicked = null; query = ''; paint(); return; }
   if (act === 'history') { showHistory(); return; }
+  if (act === 'menu-manage') { window.dispatchEvent(new CustomEvent('nm:go', { detail: 'boothmenu' })); return; }
   if (act === 'reload') { reloadAll(); return; }
   const cancel = e.target.closest('[data-cancel]');
   if (cancel) cancelOrder(Number(cancel.dataset.cancel));
@@ -80,6 +81,7 @@ function paint() {
 
         <section class="card" aria-label="메뉴">
           <div class="card-head"><h2 class="grow">2. 메뉴 담기</h2>
+            ${canManageMenus() ? '<button type="button" class="btn tiny" data-act="menu-manage">메뉴 관리</button>' : ''}
             ${booth ? `<span class="chip ${esc(booth.color)}">${esc(booth.name)}</span>` : ''}</div>
           ${booth?.menus?.length ? `<div class="menu-tiles">${booth.menus.map((m) => `
             <button type="button" class="tile" data-menu="${m.id}" ${m.sold_out || !booth.open ? 'disabled' : ''}>
@@ -88,7 +90,7 @@ function paint() {
               <span class="tp">${won(m.price)}</span>
               ${m.sold_out ? '<span class="badge-out">품절</span>' : ''}
             </button>`).join('')}</div>`
-            : `<div class="empty"><b>이 부스에 메뉴가 없습니다</b>관리자에게 메뉴 등록을 요청해 주세요.</div>`}
+            : `<div class="empty"><b>이 부스에 메뉴가 없습니다</b>${canManageMenus() ? '위 [메뉴 관리]에서 이 부스 메뉴를 추가해 주세요.' : '관리자에게 메뉴 등록을 요청해 주세요.'}</div>`}
         </section>
       </div>
 

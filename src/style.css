@@ -224,6 +224,13 @@ input:focus, select:focus, textarea:focus { background: #fffbe6; }
 .search-box .mag { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); pointer-events: none; }
 .hint { font-size: 12px; color: var(--ink-soft); }
 
+/* 창 안에 남는 오류 안내 — 토스트처럼 사라지지 않는다 */
+.form-error {
+  border: 2px solid var(--coral); background: #fff2ef; color: #8a1f0f;
+  padding: 9px 11px; font-size: 13px; font-weight: 800; line-height: 1.5;
+  box-shadow: 3px 3px 0 var(--ink);
+}
+
 .results { border: var(--line); background: #fff; max-height: 300px; overflow-y: auto; }
 .result-filters { margin: 10px 0; }
 .result-filters .seg { border-bottom: var(--line); }
@@ -308,6 +315,18 @@ tbody tr:hover { background: #fffbe6; }
 tbody tr.canceled td { color: #9a9a9a; text-decoration: line-through; }
 tfoot td { font-weight: 900; background: #fbf9f2; border-top: var(--line); }
 .table-scroll { max-height: 460px; overflow-y: auto; }
+
+/* ── 메뉴 관리 목록(부스 담당자·손핸드폰) ─────────────── */
+.menu-list { border: var(--line); background: #fff; display: flex; flex-direction: column; }
+.menu-list .mrow {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 10px 12px; border-bottom: 1.5px solid #e2dccd;
+}
+.menu-list .mrow:last-child { border-bottom: 0; }
+.menu-list .minfo { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 130px; }
+.menu-list .mname { font-weight: 800; font-size: 15px; overflow-wrap: anywhere; }
+.menu-list .mprice { font-size: 13px; font-weight: 800; color: var(--ink-soft); }
+.menu-list .macts { display: flex; gap: 6px; margin-left: auto; }
 
 /* ── 이력 목록 ────────────────────────────────────────── */
 .log { display: flex; flex-direction: column; }

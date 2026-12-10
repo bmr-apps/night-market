@@ -1,8 +1,9 @@
 // 통계 & 관리 — 정산 요약, 참여자, 부스·메뉴, 매출, 운영자, 도구
-import { S, canAdmin, loadOverview, loadSeasons, pickAdminSeason, loadBoard, loadSummary, loadRoster, resetEventState, loadMenuImage, forgetMenuImage } from '../app.js';
+import { S, canAdmin, loadOverview, loadSeasons, pickAdminSeason, loadBoard, loadSummary, loadRoster, resetEventState } from '../app.js';
 import { api } from '../api.js';
 import { SAMPLE_BOOTHS } from '../sample.js';
 import { participantDraft, deleteWarning } from '../participant.js';
+import { openMenuForm, deleteMenuFlow, showError, menuListHtml } from '../menu-editor.js';
 import {
   esc, won, num, kindLabel, kindBadge, toast, busy, openModal, closeModal, confirmAction, downloadCsv,
   when, parseAmount, matchesName, gradesIn, personKind, shortKind,
@@ -59,11 +60,11 @@ function onRootClick(e) {
   const addPerson = e.target.closest('[data-add-participant]');
   if (addPerson) { participantNewForm(addPerson); return; }
   const edit = e.target.closest('[data-menu-edit]');
-  if (edit) { menuForm(Number(edit.dataset.menuEdit)); return; }
+  if (edit) { openMenuForm({ menuId: Number(edit.dataset.menuEdit), onSaved: refresh }); return; }
   const sold = e.target.closest('[data-sold]');
   if (sold) { toggleSoldOut(Number(sold.dataset.sold), sold.dataset.next === '1', sold); return; }
   const del = e.target.closest('[data-menu-del]');
-  if (del) { deleteMenu(Number(del.dataset.menuDel)); return; }
+  if (del) { deleteMenuFlow(Number(del.dataset.menuDel), { onDone: refresh, trigger: del }); return; }
   const boothEdit = e.target.closest('[data-booth-edit]');
   if (boothEdit) { boothForm(Number(boothEdit.dataset.boothEdit)); return; }
   const hist = e.target.closest('[data-history]');
@@ -498,18 +499,7 @@ function boothBlock(b) {
         <button type="button" class="btn tiny primary" data-menu-add="${b.id}">메뉴 추가</button>
       </div>
     </div>
-    ${b.menus.length ? `<div class="table-wrap"><table>
-      <thead><tr><th>사진</th><th>메뉴</th><th class="num">가격</th><th>상태</th><th></th></tr></thead>
-      <tbody>${b.menus.map((m) => `<tr>
-        <td class="thumb-cell">${m.image_url ? `<span class="thumb thumb-sm"><img src="${esc(m.image_url)}" alt="" loading="lazy"></span>` : m.has_image ? `<span class="thumb thumb-sm"><img data-thumb="${m.id}" alt="" loading="lazy"></span>` : '<span class="tiny muted">—</span>'}</td>
-        <td>${esc(m.name)}</td>
-        <td class="num">${won(m.price)}</td>
-        <td>${m.sold_out ? '<span class="badge coral">품절</span>' : '<span class="badge green">판매 중</span>'}</td>
-        <td class="num nowrap">
-          <button type="button" class="btn tiny" data-sold="${m.id}" data-next="${m.sold_out ? '0' : '1'}">${m.sold_out ? '품절 해제' : '품절'}</button>
-          <button type="button" class="btn tiny" data-menu-edit="${m.id}">수정</button>
-          <button type="button" class="btn tiny danger" data-menu-del="${m.id}">삭제</button>
-        </td></tr>`).join('')}</tbody></table></div>`
+    ${b.menus.length ? menuListHtml(b.menus)
       : '<p class="smalltext muted">메뉴가 없습니다. ‘메뉴 추가’를 눌러 주세요.</p>'}
   </div>`;
 }
@@ -929,7 +919,8 @@ function bind() {
   document.getElementById('booth-add')?.addEventListener('click', () => boothForm(null));
   document.getElementById('seed-booths')?.addEventListener('click', (e) => seedBooths(e.currentTarget));
   document.getElementById('tool-seed')?.addEventListener('click', (e) => seedBooths(e.currentTarget));
-  document.querySelectorAll('[data-menu-add]').forEach((btn) => btn.addEventListener('click', () => menuForm(null, Number(btn.dataset.menuAdd))));
+  document.querySelectorAll('[data-menu-add]').forEach((btn) => btn.addEventListener('click', () =>
+    openMenuForm({ boothId: Number(btn.dataset.menuAdd), onSaved: refresh })));
 
   document.getElementById('st-add')?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
     const email = document.getElementById('st-email').value.trim();
@@ -1133,163 +1124,11 @@ function boothForm(id) {
   });
 }
 
-function menuForm(menuId, boothId) {
-  const booth = S.board.find((b) => b.id === boothId) || S.board.find((b) => b.menus.some((m) => m.id === menuId));
-  const menu = menuId ? booth?.menus.find((m) => m.id === menuId) : null;
-  const hasImg = Boolean(menu?.image_url || menu?.has_image);
-  const wrap = document.createElement('div');
-  wrap.className = 'stack';
-  wrap.innerHTML = `<p class="smalltext muted">${esc(booth?.name || '')}</p>
-    <label class="field"><span class="label">메뉴 이름</span>
-      <input type="text" id="mf-name" maxlength="40" value="${esc(menu?.name || '')}" placeholder="예: 타코야끼"></label>
-    <label class="field"><span class="label">가격 (원)</span>
-      <input type="number" id="mf-price" min="100" max="100000" step="100" value="${menu?.price ?? ''}" placeholder="2500"></label>
-    <label class="row smalltext"><input type="checkbox" id="mf-sold" ${menu?.sold_out ? 'checked' : ''}> 품절로 표시</label>
-    <div class="field"><span class="label">메뉴 사진(선택)</span>
-      <div class="img-edit">
-        <div class="thumb thumb-preview" id="mf-preview-box">${hasImg ? '<img id="mf-preview" alt="">' : '<span class="tiny muted">사진 없음</span>'}</div>
-        <div class="stack grow">
-          <input type="file" id="mf-file" accept="image/*">
-          <button type="button" class="btn tiny" id="mf-img-clear" ${hasImg ? '' : 'hidden'}>사진 없애기</button>
-          <span class="tiny muted" id="mf-img-note">480px 안으로 줄여 저장합니다. (jpg·png·webp)</span>
-        </div>
-      </div></div>`;
-  openModal({ title: menu ? '메뉴 수정' : '메뉴 추가', body: wrap, actions: [] });
-  const foot = document.getElementById('modal-foot');
-  foot.hidden = false;
-  foot.innerHTML = '';
-  const cancel = document.createElement('button');
-  cancel.type = 'button'; cancel.className = 'btn ghost'; cancel.textContent = '취소';
-  cancel.addEventListener('click', () => { document.getElementById('modal').hidden = true; });
-  const save = document.createElement('button');
-  save.type = 'button'; save.className = 'btn primary'; save.textContent = '저장';
-  foot.append(cancel, save);
-
-  const previewBox = document.getElementById('mf-preview-box');
-  const fileInput = document.getElementById('mf-file');
-  const clearBtn = document.getElementById('mf-img-clear');
-  const note = document.getElementById('mf-img-note');
-  let picked = null;      // 새로 고른 사진
-  let cleared = false;    // 사진 없애기 눌렀는지
-
-  if (menu && menu.has_image && !menu.image_url) {
-    loadMenuImage(menu.id).then((url) => {
-      const img = document.getElementById('mf-preview');
-      if (url && img) img.src = url;
-    });
-  } else if (menu?.image_url) {
-    const img = document.getElementById('mf-preview');
-    if (img) img.src = menu.image_url;
-  }
-
-  fileInput?.addEventListener('change', async () => {
-    const file = fileInput.files?.[0];
-    if (!file) return;
-    try {
-      note.textContent = '사진을 줄이는 중…';
-      const shrunk = await shrinkImage(file);
-      picked = shrunk;
-      cleared = false;
-      previewBox.innerHTML = `<img id="mf-preview" alt="">`;
-      document.getElementById('mf-preview').src = shrunk.dataUrl;
-      clearBtn.hidden = false;
-      note.textContent = `${shrunk.width}×${shrunk.height} · ${Math.round(shrunk.bytes / 1024)}KB`;
-    } catch (err) {
-      note.textContent = '480px 안으로 줄여 저장합니다. (jpg·png·webp)';
-      toast(err.message, 'bad');
-    }
-  });
-
-  clearBtn?.addEventListener('click', () => {
-    picked = null;
-    cleared = true;
-    if (fileInput) fileInput.value = '';
-    previewBox.innerHTML = '<span class="tiny muted">사진 없음</span>';
-    clearBtn.hidden = true;
-    note.textContent = '저장하면 이 메뉴의 사진이 지워집니다.';
-  });
-
-  save.addEventListener('click', () => busy(save, async () => {
-    try {
-      const saved = await api.saveMenu({
-        id: menu?.id ?? null,
-        booth_id: booth?.id ?? null,
-        name: document.getElementById('mf-name').value.trim(),
-        price: Number(document.getElementById('mf-price').value) || null,
-        sold_out: document.getElementById('mf-sold').checked,
-        // 사진 없애기를 눌렀으면 밖의 사진 주소(image_url)도 함께 지운다
-        image_url: cleared ? '' : (menu?.image_url ?? null),
-      });
-      const id = saved?.id || menu?.id;
-      if (id && picked) {
-        await api.saveMenuImage(id, picked.base64, picked.mime, picked.width, picked.height);
-        S.images.set(id, picked.dataUrl);
-      } else if (id && cleared && menu?.has_image) {
-        await api.clearMenuImage(id);
-        forgetMenuImage(id);
-      }
-      document.getElementById('modal').hidden = true;
-      await refresh();
-      toast('메뉴를 저장했습니다.', 'good');
-    } catch (err) { toast(err.message, 'bad'); }
-  }));
-}
-
-// 사진을 480px 안으로 줄이고 WebP(안 되면 JPEG)로 바꾼다. 200KB 를 넘으면 더 줄인다.
-async function shrinkImage(file, maxSide = 480) {
-  if (!file.type || !file.type.startsWith('image/')) throw new Error('사진 파일만 올릴 수 있습니다.');
-  let source;
-  if (typeof createImageBitmap === 'function') {
-    source = await createImageBitmap(file);
-  } else {
-    source = await new Promise((resolve, reject) => {
-      const img = new Image();
-      const url = URL.createObjectURL(file);
-      img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
-      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('사진을 읽지 못했습니다.')); };
-      img.src = url;
-    });
-  }
-  const sw = source.width || source.naturalWidth;
-  const sh = source.height || source.naturalHeight;
-  if (!sw || !sh) throw new Error('사진 크기를 알 수 없습니다.');
-  const scale = Math.min(1, maxSide / Math.max(sw, sh));
-  const w = Math.max(1, Math.round(sw * scale));
-  const h = Math.max(1, Math.round(sh * scale));
-  const canvas = document.createElement('canvas');
-  canvas.width = w; canvas.height = h;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, w, h);
-  ctx.drawImage(source, 0, 0, w, h);
-  source.close?.();
-
-  let mime = 'image/webp';
-  let quality = 0.72;
-  let dataUrl = canvas.toDataURL(mime, quality);
-  if (!dataUrl.startsWith('data:image/webp')) { mime = 'image/jpeg'; dataUrl = canvas.toDataURL(mime, quality); }
-  let base64 = dataUrl.split(',')[1] || '';
-  while (base64.length * 0.75 > 150000 && quality > 0.4) {
-    quality -= 0.1;
-    dataUrl = canvas.toDataURL(mime, quality);
-    base64 = dataUrl.split(',')[1] || '';
-  }
-  const bytes = Math.round(base64.length * 0.75);
-  if (bytes > 200000) throw new Error('사진이 너무 큽니다. 더 작은 사진으로 올려 주세요.');
-  return { dataUrl, base64, mime, width: w, height: h, bytes };
-}
-
 async function toggleSoldOut(menuId, next, btn) {
   await busy(btn, async () => {
     try { await api.setSoldOut(menuId, next); await refresh(); toast(next ? '품절로 표시했습니다.' : '다시 판매합니다.', 'good'); }
-    catch (err) { toast(err.message, 'bad'); }
+    catch (err) { showError('품절 표시를 바꾸지 못했습니다', err.message); }
   });
-}
-
-async function deleteMenu(menuId) {
-  if (!window.confirm('이 메뉴를 삭제할까요?\n지난 주문 기록은 그대로 남습니다.')) return;
-  try { await api.deleteMenu(menuId); forgetMenuImage(menuId); await refresh(); toast('메뉴를 삭제했습니다.', 'good'); }
-  catch (err) { toast(err.message, 'bad'); }
 }
 
 async function seedBooths(btn) {

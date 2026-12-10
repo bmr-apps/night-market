@@ -29,6 +29,8 @@ export const S = {
 export const hook = { go: () => {}, render: () => {} };
 
 export const canAdmin = () => Boolean(S.me?.is_admin);
+// 부스 담당자(학생) — 자기 부스 메뉴를 직접 관리하는 화면을 연다
+export const canManageMenus = () => Boolean(S.me?.signed_in && (S.me?.my_booths || []).length);
 export const canPos = () => Boolean(S.me?.signed_in && (S.me.is_admin || S.me.is_operator));
 export const canCharge = () => Boolean(S.me?.signed_in && (S.me.is_admin || S.me.is_staff));
 

@@ -5,11 +5,12 @@ import { applyAppInfo } from './app-info.js';
 import { loginWithGoogle, logout, onUserChange } from './auth.js';
 import {
   S, hook, loadMe, loadBoard, loadSummary, loadWallet, loadRoster, loadOverview,
-  loadPosRecent, loadChargeRecent, defaultBoothId, canAdmin, canPos, canCharge,
+  loadPosRecent, loadChargeRecent, defaultBoothId, canAdmin, canPos, canCharge, canManageMenus,
 } from './app.js';
 import { esc, toast } from './ui.js';
 import { render as renderMenu } from './views/menu.js';
 import { render as renderPos } from './views/pos.js';
+import { render as renderBoothMenu } from './views/boothmenu.js';
 import { render as renderCharge } from './views/charge.js';
 import { render as renderWallet } from './views/wallet.js';
 import { render as renderAdmin } from './views/admin.js';
@@ -17,6 +18,7 @@ import { render as renderAdmin } from './views/admin.js';
 const VIEWS = {
   menu: { label: '메뉴판', render: renderMenu, allow: () => true },
   pos: { label: '부스 POS', render: renderPos, allow: canPos },
+  boothmenu: { label: '메뉴 관리', render: renderBoothMenu, allow: canManageMenus },
   charge: { label: '충전소', render: renderCharge, allow: canCharge },
   wallet: { label: '내 지갑', render: renderWallet, allow: () => Boolean(S.me?.signed_in) },
   admin: { label: '통계·관리', render: renderAdmin, allow: canAdmin },
@@ -87,6 +89,7 @@ async function ensure(view, force = false) {
     await loadRoster(force);
     await loadPosRecent(S.posBoothId ?? defaultBoothId()).catch(() => { S.posRecent = null; });
   }
+  if (view === 'boothmenu') await loadBoard();
   if (view === 'charge') {
     await loadRoster(force);
     await loadChargeRecent().catch(() => { S.chargeRecent = null; });
