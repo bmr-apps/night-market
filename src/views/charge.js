@@ -10,6 +10,7 @@ let rootEl = null;
 let query = '';
 let gradeFilter = 0;
 let lastCharge = null;
+let loadingMore = false;
 
 function person(id) {
   return (S.roster || []).find((p) => p.id === id) || null;
@@ -24,6 +25,7 @@ function onRootClick(e) {
   const act = e.target.closest('[data-act]')?.dataset.act;
   if (act === 'unpick') { S.chargePicked = null; query = ''; paint(); return; }
   if (act === 'reload') { reloadAll(); return; }
+  if (act === 'more-recent') { loadMoreRecent(); return; }
   const cancel = e.target.closest('[data-cancel]');
   if (cancel) cancelCharge(Number(cancel.dataset.cancel));
 }
@@ -99,7 +101,13 @@ function paint() {
             <span class="sub">${esc(c.method === 'cash' ? '현금' : c.method === 'transfer' ? '계좌이체' : c.method === 'card' ? '카드' : '기타')}${c.note ? ` · ${esc(c.note)}` : ''} · ${when(c.created_at)}</span></div>
           <div class="amt num">+${won(c.amount)}</div>
           ${c.status === 'active' ? `<button type="button" class="btn tiny danger" data-cancel="${c.id}">취소</button>` : '<span class="badge">취소됨</span>'}
-        </div>`).join('')}</div>`
+        </div>`).join('')}</div>
+        <div class="more-row">
+          <span class="tiny muted">최근 ${num(S.chargeRecent.length)}건 보는 중</span>
+          ${S.chargeRecentMore
+            ? '<button type="button" class="btn small" data-act="more-recent">오래된 충전 더 보기</button>'
+            : (S.chargeRecent.length > 15 ? '<span class="tiny muted">모든 충전을 불러왔습니다</span>' : '')}
+        </div>`
         : '<p class="smalltext muted">아직 충전 기록이 없습니다.</p>'}
     </section>
   </div>`;
@@ -264,6 +272,16 @@ async function cancelCharge(id) {
     } catch (err) { toast(err.message, 'bad'); }
   }));
   foot.append(no, yes);
+}
+
+async function loadMoreRecent() {
+  if (loadingMore) return;
+  loadingMore = true;
+  try {
+    await loadChargeRecent({ append: true });
+    paint();
+  } catch (err) { toast(err.message, 'bad'); }
+  finally { loadingMore = false; }
 }
 
 async function reloadAll() {

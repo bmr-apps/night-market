@@ -192,7 +192,7 @@ td.muted-row { color: #6b6b6b; }
 }
 .booth:hover { transform: translate(-1px, -1px); box-shadow: 6px 6px 0 var(--ink); }
 .booth-top { border-bottom: var(--line); padding: 10px 12px; display: flex; align-items: center; gap: 8px; }
-.booth-top .name { font-size: 17px; font-weight: 900; letter-spacing: -.02em; }
+.booth-top .name { font-size: 17px; font-weight: 900; letter-spacing: -.02em; overflow-wrap: anywhere; }
 .booth-top .flag { margin-left: auto; font-size: 11px; font-weight: 900; border: 1.5px solid var(--ink); padding: 1px 6px; background: #fff; }
 .c-cyan .booth-top { background: var(--cyan); }
 .c-yellow .booth-top { background: var(--yellow); }
@@ -203,6 +203,7 @@ td.muted-row { color: #6b6b6b; }
 .booth-body { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
 .booth .tagline { font-size: 12px; font-weight: 700; color: var(--ink-soft); }
 .menu-line { display: flex; align-items: baseline; gap: 6px; font-size: 14px; }
+.menu-line .name { min-width: 0; overflow-wrap: anywhere; }
 .menu-line.has-thumb { align-items: center; }
 .menu-line .dots { flex: 1 1 auto; border-bottom: 1.5px dotted #b9b2a0; transform: translateY(-4px); }
 .menu-line .price { font-weight: 850; }
@@ -240,7 +241,7 @@ input:focus, select:focus, textarea:focus { background: #fffbe6; }
 }
 .results .item:last-child { border-bottom: 0; }
 .results .item:hover, .results .item:focus { background: var(--yellow); }
-.results .item .nm { font-weight: 850; }
+.results .item .nm { font-weight: 850; min-width: 0; overflow-wrap: anywhere; }
 .results .item .gr { font-size: 11px; font-weight: 800; border: 1.5px solid var(--ink); padding: 0 5px; background: #efeadb; }
 .results .item .bal { margin-left: auto; font-weight: 850; font-variant-numeric: tabular-nums; }
 .results .item.no-match { justify-content: center; font-weight: 800; }
@@ -271,10 +272,10 @@ input:focus, select:focus, textarea:focus { background: #fffbe6; }
 .menu-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 8px; }
 .tile {
   border: var(--line); background: #fff; padding: 10px; text-align: left; cursor: pointer;
-  display: flex; flex-direction: column; gap: 4px; box-shadow: var(--shadow-sm); min-height: 74px;
+  display: flex; flex-direction: column; gap: 4px; box-shadow: var(--shadow-sm); min-height: 74px; min-width: 0;
 }
 .tile:hover { background: var(--yellow); }
-.tile .tn { font-weight: 850; font-size: 14px; }
+.tile .tn { font-weight: 850; font-size: 14px; overflow-wrap: anywhere; }
 .tile .tp { font-weight: 900; font-size: 15px; font-variant-numeric: tabular-nums; }
 .tile[disabled] { background: #e9e6dc; opacity: .55; cursor: not-allowed; box-shadow: none; }
 .tile[disabled] .tn { text-decoration: line-through; }
@@ -334,7 +335,10 @@ tfoot td { font-weight: 900; background: #fbf9f2; border-top: var(--line); }
 .log-item:last-child { border-bottom: 0; }
 .log-item .lt { flex: 1 1 auto; min-width: 0; }
 .log-item .lt b { font-size: 14px; }
-.log-item .lt .sub { display: block; font-size: 12px; color: var(--ink-soft); }
+.log-item .lt .sub { display: block; font-size: 12px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.log-item .amt { flex: 0 0 auto; }
+/* 목록 끝 — 지금 몇 건을 보는 중인지와 '더 보기' */
+.more-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 .log-item .amt { font-weight: 900; font-variant-numeric: tabular-nums; }
 .log-item.canceled .amt, .log-item.canceled .lt b { text-decoration: line-through; color: #9a9a9a; }
 

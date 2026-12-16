@@ -38,8 +38,11 @@ export const api = {
 
   roster: () => call('roster'),
   history: (id) => call('participant_history', { p_participant_id: id }),
-  recentCharges: (limit = 20) => call('recent_charges', { p_limit: limit }),
-  recentOrders: (boothId = null, limit = 20) => call('recent_orders', { p_booth_id: boothId, p_limit: limit }),
+  // offset(건너뛸 건수)으로 '더 보기'를 이어 본다. seasonId 는 지난 시즌(관리자)을 볼 때만 넘긴다.
+  recentCharges: (limit = 20, offset = 0, seasonId = null) =>
+    call('recent_charges', { p_limit: limit, p_offset: offset, p_season_id: seasonId ?? null }),
+  recentOrders: (boothId = null, limit = 20, offset = 0, seasonId = null) =>
+    call('recent_orders', { p_booth_id: boothId, p_limit: limit, p_offset: offset, p_season_id: seasonId ?? null }),
 
   wallet: () => call('my_wallet'),
 

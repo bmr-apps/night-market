@@ -7,6 +7,7 @@ let rootEl = null;
 let query = '';
 let gradeFilter = 0;   // 0 = 전체, 숫자 = 그 학년, 'teacher' | 'general'
 let lastReceipt = null;
+let loadingMore = false;
 
 function person(list, id) {
   return list?.find((p) => p.id === id) || null;
@@ -17,6 +18,7 @@ function onRootClick(e) {
   if (act === 'clear-cart') { S.posCart.clear(); paint(); return; }
   if (act === 'unpick') { S.posPicked = null; query = ''; paint(); return; }
   if (act === 'history') { showHistory(); return; }
+  if (act === 'more-recent') { loadMoreRecent(); return; }
   if (act === 'menu-manage') { window.dispatchEvent(new CustomEvent('nm:go', { detail: 'boothmenu' })); return; }
   if (act === 'reload') { reloadAll(); return; }
   const cancel = e.target.closest('[data-cancel]');
@@ -135,7 +137,13 @@ function paint() {
               </div>
               <div class="amt num">${won(o.total)}</div>
               ${o.status === 'paid' ? `<button type="button" class="btn tiny danger" data-cancel="${o.id}">취소</button>` : '<span class="badge">취소됨</span>'}
-            </div>`).join('')}</div>`
+            </div>`).join('')}</div>
+            <div class="more-row">
+              <span class="tiny muted">최근 ${num(S.posRecent.length)}건 보는 중</span>
+              ${S.posRecentMore
+                ? '<button type="button" class="btn small" data-act="more-recent">오래된 주문 더 보기</button>'
+                : (S.posRecent.length > 15 ? '<span class="tiny muted">모든 주문을 불러왔습니다</span>' : '')}
+            </div>`
             : '<p class="smalltext muted">아직 결제 내역이 없습니다.</p>'}
         </section>
       </div>
@@ -225,7 +233,7 @@ function bind() {
     S.posCart.clear();
     S.posPicked = null;
     lastReceipt = null;
-    await loadPosRecent(S.posBoothId).catch(() => { S.posRecent = null; });
+    await loadPosRecent(S.posBoothId, { reset: true }).catch(() => { S.posRecent = null; S.posRecentMore = false; });
     paint();
   });
 
@@ -302,6 +310,16 @@ function bind() {
 
   rootEl.removeEventListener('click', onRootClick);
   rootEl.addEventListener('click', onRootClick);
+}
+
+async function loadMoreRecent() {
+  if (loadingMore) return;
+  loadingMore = true;
+  try {
+    await loadPosRecent(S.posBoothId, { append: true });
+    paint();
+  } catch (err) { toast(err.message, 'bad'); }
+  finally { loadingMore = false; }
 }
 
 async function reloadAll() {

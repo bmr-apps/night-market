@@ -13,8 +13,10 @@ export const S = {
   posPicked: null,
   posCart: new Map(),
   posRecent: null,
+  posRecentMore: false,   // 더 오래된 주문이 남아 있을 수 있다
   chargePicked: null,
   chargeRecent: null,
+  chargeRecentMore: false,
   adminSection: 'people',
   adminGrade: 0,
   adminQuery: '',
@@ -105,13 +107,39 @@ export async function pickAdminSeason(seasonId) {
   return S.overview;
 }
 
-export async function loadPosRecent(boothId) {
-  S.posRecent = await api.recentOrders(boothId, 15);
+// 최근 결제 목록 — 처음엔 15건, '더 보기'면 그 뒤(offset)를 15건씩 이어 붙인다.
+// 다시 불러올 때(reset 아님)는 지금까지 보이던 건수만큼 앞에서부터 다시 받아 목록이 줄지 않게 한다.
+const RECENT_PAGE = 15;
+function recentKeep(list, reset) {
+  if (reset) return RECENT_PAGE;
+  return Math.max(RECENT_PAGE, Math.min(list?.length || RECENT_PAGE, 100));
+}
+
+export async function loadPosRecent(boothId, { append = false, reset = false } = {}) {
+  if (append && S.posRecent?.length) {
+    const next = await api.recentOrders(boothId, RECENT_PAGE, S.posRecent.length);
+    S.posRecent = S.posRecent.concat(next);
+    S.posRecentMore = next.length >= RECENT_PAGE;
+    return S.posRecent;
+  }
+  const keep = recentKeep(S.posRecent, reset);
+  const rows = await api.recentOrders(boothId, keep, 0);
+  S.posRecent = rows;
+  S.posRecentMore = rows.length >= keep;
   return S.posRecent;
 }
 
-export async function loadChargeRecent() {
-  S.chargeRecent = await api.recentCharges(15);
+export async function loadChargeRecent({ append = false, reset = false } = {}) {
+  if (append && S.chargeRecent?.length) {
+    const next = await api.recentCharges(RECENT_PAGE, S.chargeRecent.length);
+    S.chargeRecent = S.chargeRecent.concat(next);
+    S.chargeRecentMore = next.length >= RECENT_PAGE;
+    return S.chargeRecent;
+  }
+  const keep = recentKeep(S.chargeRecent, reset);
+  const rows = await api.recentCharges(keep, 0);
+  S.chargeRecent = rows;
+  S.chargeRecentMore = rows.length >= keep;
   return S.chargeRecent;
 }
 
@@ -121,7 +149,9 @@ export function resetEventState() {
   S.overviewKey = null;
   S.wallet = null;
   S.posRecent = null;
+  S.posRecentMore = false;
   S.chargeRecent = null;
+  S.chargeRecentMore = false;
   S.posPicked = null;
   S.posCart.clear();
   S.chargePicked = null;

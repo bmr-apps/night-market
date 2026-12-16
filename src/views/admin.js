@@ -13,6 +13,10 @@ let rootEl = null;
 let q = '';
 let grade = 0;   // 0 = 전체, 숫자 = 그 학년, 'teacher' | 'general'
 let readOnly = false;   // 보관된 시즌을 보고 있는가
+let moreOrders = null;    // 최근 주문에 더 오래된 건이 남아 있는지 (null = 아직 모름)
+let moreCharges = null;   // 최근 충전에 더 오래된 건이 남아 있는지
+const ORDER_PAGE = 30;
+const CHARGE_PAGE = 20;
 
 const SECTIONS = [
   ['people', '참여자'],
@@ -43,6 +47,8 @@ export function render(root) {
 }
 
 async function refresh() {
+  moreOrders = null;
+  moreCharges = null;
   await Promise.all([loadSeasons(true), loadOverview(true), loadBoard(), loadSummary(), loadRoster(true).catch(() => {})]);
   paint();
 }
@@ -75,6 +81,10 @@ function onRootClick(e) {
   if (cancelOrder) { cancelOrderById(Number(cancelOrder.dataset.cancelOrder)); return; }
   const cancelCharge = e.target.closest('[data-cancel-charge]');
   if (cancelCharge) { cancelChargeById(Number(cancelCharge.dataset.cancelCharge)); return; }
+  const moreOrd = e.target.closest('[data-more-orders]');
+  if (moreOrd) { loadMoreOrders(moreOrd); return; }
+  const moreChg = e.target.closest('[data-more-charges]');
+  if (moreChg) { loadMoreCharges(moreChg); return; }
   const rmStaff = e.target.closest('[data-rm-staff]');
   if (rmStaff) { removeStaff(Number(rmStaff.dataset.rmStaff)); return; }
   const rmBoothStaff = e.target.closest('[data-rm-booth-staff]');
@@ -211,6 +221,8 @@ function suggestSeasonName(list) {
 }
 
 async function viewSeason(id) {
+  moreOrders = null;
+  moreCharges = null;
   await pickAdminSeason(id);
   paint();
 }
@@ -506,6 +518,8 @@ function boothBlock(b) {
 
 // ── 매출 ─────────────────────────────────────────────────
 function salesSection(o) {
+  const hasMoreOrders = moreOrders ?? o.recent_orders.length >= ORDER_PAGE;
+  const hasMoreCharges = moreCharges ?? o.recent_charges.length >= CHARGE_PAGE;
   return `<div class="two-col">
     <section class="card">
       <div class="card-head"><h2 class="grow">부스별 매출</h2><span class="tiny muted">취소된 주문 제외</span></div>
@@ -528,6 +542,12 @@ function salesSection(o) {
           <td class="num">${won(x.total)}</td>
           <td class="num">${x.status === 'paid' ? (readOnly ? '' : `<button type="button" class="btn tiny danger" data-cancel-order="${x.id}">취소</button>`) : '<span class="badge">취소</span>'}</td></tr>`).join('')}</tbody></table></div>`
         : '<p class="smalltext muted">주문이 없습니다.</p>'}
+      ${o.recent_orders.length ? `<div class="more-row">
+        <span class="tiny muted">최근 ${num(o.recent_orders.length)}건 보는 중</span>
+        ${hasMoreOrders
+          ? '<button type="button" class="btn small" data-more-orders>오래된 주문 더 보기</button>'
+          : (o.recent_orders.length > ORDER_PAGE ? '<span class="tiny muted">모든 주문을 불러왔습니다</span>' : '')}
+      </div>` : ''}
     </section>
     <section class="card">
       <div class="card-head"><h2 class="grow">최근 충전</h2><span class="tiny muted">${readOnly ? '보관된 시즌 — 취소할 수 없습니다' : '잔액이 남아 있을 때만 취소'}</span></div>
@@ -538,6 +558,12 @@ function salesSection(o) {
           <td class="num">+${won(c.amount)}</td>
           <td class="num">${c.status === 'active' ? (readOnly ? '' : `<button type="button" class="btn tiny danger" data-cancel-charge="${c.id}">취소</button>`) : '<span class="badge">취소</span>'}</td></tr>`).join('')}</tbody></table></div>`
         : '<p class="smalltext muted">충전 기록이 없습니다.</p>'}
+      ${o.recent_charges.length ? `<div class="more-row">
+        <span class="tiny muted">최근 ${num(o.recent_charges.length)}건 보는 중</span>
+        ${hasMoreCharges
+          ? '<button type="button" class="btn small" data-more-charges>오래된 충전 더 보기</button>'
+          : (o.recent_charges.length > CHARGE_PAGE ? '<span class="tiny muted">모든 충전을 불러왔습니다</span>' : '')}
+      </div>` : ''}
     </section>
   </div>`;
 }
@@ -1151,6 +1177,32 @@ async function removeBoothStaff(id) {
   if (!window.confirm('이 사람의 부스 담당을 뺄까요?')) return;
   try { await api.removeBoothStaff(id); await refresh(); toast('부스 담당을 뺐습니다.', 'good'); }
   catch (err) { toast(err.message, 'bad'); }
+}
+
+async function loadMoreOrders(btn) {
+  const o = S.overview;
+  if (!o) return;
+  await busy(btn, async () => {
+    try {
+      const rows = await api.recentOrders(null, ORDER_PAGE, o.recent_orders.length, readOnly ? o.season.id : null);
+      o.recent_orders = o.recent_orders.concat(rows);
+      moreOrders = rows.length >= ORDER_PAGE;
+      paint();
+    } catch (err) { toast(err.message, 'bad'); }
+  });
+}
+
+async function loadMoreCharges(btn) {
+  const o = S.overview;
+  if (!o) return;
+  await busy(btn, async () => {
+    try {
+      const rows = await api.recentCharges(CHARGE_PAGE, o.recent_charges.length, readOnly ? o.season.id : null);
+      o.recent_charges = o.recent_charges.concat(rows);
+      moreCharges = rows.length >= CHARGE_PAGE;
+      paint();
+    } catch (err) { toast(err.message, 'bad'); }
+  });
 }
 
 async function cancelOrderById(id) {
