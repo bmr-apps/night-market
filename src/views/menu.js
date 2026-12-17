@@ -141,7 +141,7 @@ export function render(root) {
       </div>
       ${S.board.length
         ? `<div class="booth-grid">${S.board.map((b) => boothCard(b, salesMap)).join('')}</div>`
-        : `<div class="empty"><b>아직 부스가 등록되지 않았습니다</b>관리자가 [통계·관리 → 부스·메뉴]에서 부스를 만들거나, 시트의 부스 10곳을 한 번에 불러올 수 있습니다.</div>`}
+        : `<div class="empty"><b>아직 부스가 등록되지 않았습니다</b>관리자가 [통계·관리 → 부스·메뉴]에서 부스를 추가할 수 있습니다.</div>`}
     </section>
 
     <p class="tiny muted">※ 이 화면은 야시장 안내용입니다. 학생 이름·잔액 목록은 로그인한 운영자에게만 보입니다.</p>

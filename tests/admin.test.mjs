@@ -1,7 +1,8 @@
 // 별무리 야시장 — 관리자 기능 전수 시험 (PGlite)
 // · 플랫폼 관리자(bmr.is_admin())가 아니라 staff_members.role = 'admin' 으로 등록된 앱 관리자로
-//   관리자 RPC 를 전부 실제로 불러 보고, 점검에서 고친 자리(명단 일괄 등록·이름 중복·시트 부스·
+//   관리자 RPC 를 전부 실제로 불러 보고, 점검에서 고친 자리(명단 일괄 등록·이름 중복·
 //   마지막 관리자 보호·첫 관리자 되살리기)가 다시 무너지지 않는지 확인한다.
+// · 이전 야시장(구글 시트) 부스 불러오기 기능은 내렸으므로 seed_booths 가 없는지도 확인한다.
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -144,8 +145,6 @@ test('관리자 RPC 전수 — 앱 관리자가 모든 관리자 기능을 부�
   assert.ok(readImg.data, '사진은 로그인하지 않아도 읽힙니다.');
   const cleared = await rpc(BOSS, 'clear_menu_image', [menu.id]);
   assert.equal(cleared.ok, true);
-  const seeded = await rpc(BOSS, 'seed_booths', [[{ name: '시트부스', menus: [{ name: '시트메뉴', price: 1000 }] }]]);
-  assert.equal(seeded.booths, 1);
 
   // ── 회원
   const kim = await rpc(BOSS, 'add_participant', ['김이삭', 10, 'student', 'kim@bmrschool.org']);
@@ -275,19 +274,15 @@ test('부스·메뉴 — 같은 이름은 영어 제약 오류 대신 한국어�
   assert.ok(m.id);
 });
 
-test('시트 부스 — color 를 안 보낸 부스도 들어간다', async () => {
-  const res = await rpc(BOSS, 'seed_booths', [[
-    { name: '색없는부스', menus: [{ name: '메뉴1', price: 1000 }] },
-    { name: '이상한색부스', color: 'red', menus: [{ name: '메뉴2', price: 2000 }] },
-  ]]);
-  assert.equal(res.booths, 2);
-  assert.equal(res.menus, 2);
-  const colors = await as(DEV, "select name, color from night_market.booths where name in ('색없는부스','이상한색부스') order by name");
-  assert.deepEqual(colors.rows.map((r) => r.color), ['cyan', 'cyan']);
-  // 같은 목록을 다시 불러와도 늘지 않는다
-  const again = await rpc(BOSS, 'seed_booths', [[{ name: '색없는부스', menus: [{ name: '메뉴1', price: 1000 }] }]]);
-  assert.equal(again.booths, 0);
-  assert.equal(again.menus, 0);
+test('이전 야시장 시트 부스 불러오기(seed_booths)는 내려갔다', async () => {
+  const left = await scalar(DEV, `select count(*)::int from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'night_market' and p.proname = 'seed_booths'`);
+  assert.equal(left, 0, 'night_market.seed_booths 함수가 남아 있으면 안 됩니다.');
+  await assert.rejects(
+    async () => { await rpc(BOSS, 'seed_booths', [[{ name: '시트부스', menus: [{ name: '시트메뉴', price: 1000 }] }]]); },
+    (err) => /seed_booths|does not exist|존재하지/i.test(String(err.message || '')),
+  );
 });
 
 test('운영자 — 마지막 관리자는 운영 교사로 내릴 수 없다', async () => {

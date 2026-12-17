@@ -1,7 +1,6 @@
 // 통계 & 관리 — 종합 대시보드, 정산 자료 내려받기, 정산 요약, 참여자, 부스·메뉴, 매출, 운영자, 도구
 import { S, canAdmin, loadOverview, loadSeasons, loadMarket, pickAdminSeason, loadBoard, loadSummary, loadRoster, resetEventState } from '../app.js';
 import { api } from '../api.js';
-import { SAMPLE_BOOTHS } from '../sample.js';
 import { participantDraft, deleteWarning } from '../participant.js';
 import { openMenuForm, deleteMenuFlow, showError, menuListHtml } from '../menu-editor.js';
 import {
@@ -679,10 +678,9 @@ function boothsSection() {
     <div class="card-head">
       <h2 class="grow">부스 · 메뉴</h2>
       <button type="button" class="btn small primary" id="booth-add">부스 추가</button>
-      <button type="button" class="btn small" id="seed-booths">시트 부스 10곳 불러오기</button>
     </div>
     <div class="stack">
-      ${S.board.length ? S.board.map((b) => boothBlock(b)).join('') : '<div class="empty"><b>부스가 없습니다</b>‘시트 부스 10곳 불러오기’로 시작해 보세요.</div>'}
+      ${S.board.length ? S.board.map((b) => boothBlock(b)).join('') : '<div class="empty"><b>부스가 없습니다</b>‘부스 추가’로 첫 부스를 만들어 보세요.</div>'}
     </div>
   </section>`;
 }
@@ -1031,18 +1029,6 @@ function toolsSection() {
     </section>
 
     <section class="card">
-      <div class="card-head"><h2 class="grow">이전 야시장(구글 시트) 부스 불러오기</h2></div>
-      <p class="smalltext muted">2026 시트의 부스 ${SAMPLE_BOOTHS.length}곳과 메뉴·가격을 그대로 넣습니다. 이미 있는 부스·메뉴는 건너뜁니다.</p>
-      <div class="table-wrap"><table><thead><tr><th>부스</th><th class="num">메뉴</th><th>가격대</th></tr></thead>
-        <tbody>${SAMPLE_BOOTHS.map((b) => {
-          const prices = b.menus.map((m) => m.price);
-          return `<tr><td>${esc(b.name)}</td><td class="num">${b.menus.length}</td>
-            <td class="tiny">${won(Math.min(...prices))}~${won(Math.max(...prices))}</td></tr>`;
-        }).join('')}</tbody></table></div>
-      <button type="button" class="btn" id="tool-seed">부스·메뉴 불러오기</button>
-    </section>
-
-    <section class="card">
       <div class="card-head"><h2 class="grow">행사 데이터 초기화</h2></div>
       <p class="smalltext muted">지금 열려 있는 시즌(<b>${esc((S.seasons || []).find((s) => s.is_active)?.name || '')}</b>)의 충전·주문·참여자만 지웁니다. <b>부스·메뉴·운영자는 남고, 지난 시즌 장부도 그대로</b>입니다. 되돌릴 수 없으니 행사가 끝난 뒤에만 쓰세요.</p>
       <div class="row">
@@ -1138,8 +1124,6 @@ function bind() {
   });
 
   document.getElementById('booth-add')?.addEventListener('click', () => boothForm(null));
-  document.getElementById('seed-booths')?.addEventListener('click', (e) => seedBooths(e.currentTarget));
-  document.getElementById('tool-seed')?.addEventListener('click', (e) => seedBooths(e.currentTarget));
   document.querySelectorAll('[data-menu-add]').forEach((btn) => btn.addEventListener('click', () =>
     openMenuForm({ boothId: Number(btn.dataset.menuAdd), onSaved: refresh })));
 
@@ -1349,16 +1333,6 @@ async function toggleSoldOut(menuId, next, btn) {
   await busy(btn, async () => {
     try { await api.setSoldOut(menuId, next); await refresh(); toast(next ? '품절로 표시했습니다.' : '다시 판매합니다.', 'good'); }
     catch (err) { showError('품절 표시를 바꾸지 못했습니다', err.message); }
-  });
-}
-
-async function seedBooths(btn) {
-  await busy(btn, async () => {
-    try {
-      const res = await api.seedBooths(SAMPLE_BOOTHS);
-      await refresh();
-      toast(`부스 ${res.booths}곳 · 메뉴 ${res.menus}개를 불러왔습니다.`, 'good');
-    } catch (err) { toast(err.message, 'bad'); }
   });
 }
 

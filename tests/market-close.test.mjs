@@ -94,7 +94,7 @@ before(async () => {
   await rpc(DEV, 'claim_admin', ['개발자']);
   await rpc(DEV, 'save_staff', [OPERATOR.email, '운영교사', 'operator']);
 
-  // 시트에서 불러온 기본 부스 10곳은 지운다(주문이 없으므로 지울 수 있다) — 시험은 부스 3곳으로 본다.
+  // 남아 있는 부스가 있으면 지운다(주문이 없으므로 지울 수 있다) — 시험은 부스 3곳으로 본다.
   for (const b of (await rpc(DEV, 'admin_overview')).booth_sales || []) {
     await rpc(DEV, 'delete_booth', [b.id]);
   }

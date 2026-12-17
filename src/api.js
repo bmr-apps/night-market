@@ -103,7 +103,6 @@ export const api = {
   setSoldOut: (menuId, soldOut) => call('set_sold_out', { p_menu_id: menuId, p_sold_out: Boolean(soldOut) }),
   deleteMenu: (menuId) => call('delete_menu', { p_menu_id: menuId }),
   deleteBooth: (boothId) => call('delete_booth', { p_booth_id: boothId }),
-  seedBooths: (booths) => call('seed_booths', { p_booths: booths }),
 
   saveStaff: (email, name, role) => call('save_staff', { p_email: email, p_name: name || null, p_role: role || 'operator' }),
   // 등록된 회원에서 골라 운영자로 (회원에게 이메일이 없으면 함께 등록한다)
