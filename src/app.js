@@ -9,6 +9,7 @@ export const S = {
   roster: null,
   wallet: null,
   overview: null,
+  market: null,             // 야시장 마감 상태(관리자) — 부스 열림/마감 수, 마감 시각
   posBoothId: null,
   posPicked: null,
   posCart: new Map(),
@@ -17,7 +18,7 @@ export const S = {
   chargePicked: null,
   chargeRecent: null,
   chargeRecentMore: false,
-  adminSection: 'people',
+  adminSection: 'dashboard',
   adminGrade: 0,
   adminQuery: '',
   seasons: null,           // 시즌 목록(관리자)
@@ -85,6 +86,11 @@ export async function loadOverview(force = false) {
   return S.overview;
 }
 
+export async function loadMarket() {
+  try { S.market = await api.marketState(); } catch { S.market = null; }
+  return S.market;
+}
+
 // 시즌 목록(관리자). 보던 시즌이 사라졌으면 지금 열린 시즌으로 돌린다.
 export async function loadSeasons(force = false) {
   if (S.seasons && !force) return S.seasons;
@@ -146,6 +152,7 @@ export async function loadChargeRecent({ append = false, reset = false } = {}) {
 export function resetEventState() {
   S.roster = null;
   S.overview = null;
+  S.market = null;
   S.overviewKey = null;
   S.wallet = null;
   S.posRecent = null;

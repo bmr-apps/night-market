@@ -1,9 +1,13 @@
-// 통계 & 관리 — 정산 요약, 참여자, 부스·메뉴, 매출, 운영자, 도구
-import { S, canAdmin, loadOverview, loadSeasons, pickAdminSeason, loadBoard, loadSummary, loadRoster, resetEventState } from '../app.js';
+// 통계 & 관리 — 종합 대시보드, 정산 자료 내려받기, 정산 요약, 참여자, 부스·메뉴, 매출, 운영자, 도구
+import { S, canAdmin, loadOverview, loadSeasons, loadMarket, pickAdminSeason, loadBoard, loadSummary, loadRoster, resetEventState } from '../app.js';
 import { api } from '../api.js';
 import { SAMPLE_BOOTHS } from '../sample.js';
 import { participantDraft, deleteWarning } from '../participant.js';
 import { openMenuForm, deleteMenuFlow, showError, menuListHtml } from '../menu-editor.js';
+import {
+  boothRanking, topMenus, groupStats, settlementRows, kindRows, fileName,
+  fetchAllOrders, fetchAllCharges, SETTLEMENT_KINDS,
+} from '../report.js';
 import {
   esc, won, num, kindLabel, kindBadge, toast, busy, openModal, closeModal, confirmAction, downloadCsv,
   when, parseAmount, matchesName, gradesIn, personKind, shortKind,
@@ -19,6 +23,7 @@ const ORDER_PAGE = 30;
 const CHARGE_PAGE = 20;
 
 const SECTIONS = [
+  ['dashboard', '종합'],
   ['people', '참여자'],
   ['booths', '부스·메뉴'],
   ['sales', '매출'],
@@ -28,7 +33,7 @@ const SECTIONS = [
 ];
 
 // 보관된 시즌에서는 조회·CSV만 — 고칠 수 있는 탭은 숨긴다.
-const READONLY_SECTIONS = ['people', 'sales', 'seasons'];
+const READONLY_SECTIONS = ['dashboard', 'people', 'sales', 'seasons'];
 
 export function render(root) {
   rootEl = root;
@@ -38,7 +43,7 @@ export function render(root) {
   }
   if (!S.overview || !S.seasons) {
     rootEl.innerHTML = '<p class="smalltext muted">통계를 불러오는 중…</p>';
-    Promise.all([loadSeasons(true), loadOverview(true)]).then(paint).catch((err) => {
+    Promise.all([loadSeasons(true), loadOverview(true), loadMarket()]).then(paint).catch((err) => {
       rootEl.innerHTML = `<div class="empty"><b>통계를 불러오지 못했습니다</b>${esc(err.message)}</div>`;
     });
     return;
@@ -49,7 +54,7 @@ export function render(root) {
 async function refresh() {
   moreOrders = null;
   moreCharges = null;
-  await Promise.all([loadSeasons(true), loadOverview(true), loadBoard(), loadSummary(), loadRoster(true).catch(() => {})]);
+  await Promise.all([loadSeasons(true), loadOverview(true), loadMarket(), loadBoard(), loadSummary(), loadRoster(true).catch(() => {})]);
   paint();
 }
 
@@ -63,6 +68,10 @@ function onRootClick(e) {
   if (seasonOpen) { openSeason(Number(seasonOpen.dataset.seasonOpen), seasonOpen); return; }
   const csv = e.target.closest('[data-csv]');
   if (csv) { exportParticipants(); return; }
+  const dl = e.target.closest('[data-download]');
+  if (dl) { downloadSettlement(dl.dataset.download, dl); return; }
+  const market = e.target.closest('[data-market-open]');
+  if (market) { toggleMarket(market.dataset.marketOpen === '1', market); return; }
   const addPerson = e.target.closest('[data-add-participant]');
   if (addPerson) { participantNewForm(addPerson); return; }
   const edit = e.target.closest('[data-menu-edit]');
@@ -99,7 +108,7 @@ function paint() {
   const season = o.season || { name: '지금 시즌' };
   readOnly = season.is_active === false;
   const sections = readOnly ? SECTIONS.filter(([k]) => READONLY_SECTIONS.includes(k)) : SECTIONS;
-  if (!sections.some(([k]) => k === S.adminSection)) S.adminSection = 'people';
+  if (!sections.some(([k]) => k === S.adminSection)) S.adminSection = 'dashboard';
   const section = S.adminSection;
 
   rootEl.innerHTML = `<div class="stack">
@@ -110,12 +119,12 @@ function paint() {
 
     ${seasonBar(season)}
 
-    <section class="kpis" aria-label="정산 요약">
+    ${section === 'dashboard' ? '' : `<section class="kpis" aria-label="정산 요약">
       <div class="kpi cyan"><div class="label">총 충전</div><div class="value num">${won(t.charged)}</div></div>
       <div class="kpi yellow"><div class="label">총 사용</div><div class="value num">${won(t.spent)}</div></div>
       <div class="kpi green"><div class="label">남은 잔액 합</div><div class="value num">${won(t.balance)}</div></div>
       <div class="kpi coral"><div class="label">주문</div><div class="value num">${num(t.orders)}건</div></div>
-    </section>
+    </section>`}
 
     <div class="row between">
       <div class="row">
@@ -127,6 +136,7 @@ function paint() {
       </div>
     </div>
 
+    ${section === 'dashboard' ? dashboardSection(o) : ''}
     ${section === 'people' ? peopleSection(o) : ''}
     ${section === 'booths' ? boothsSection() : ''}
     ${section === 'sales' ? salesSection(o) : ''}
@@ -138,6 +148,127 @@ function paint() {
   paintPeopleFilter();
   paintStaffLists();
   bind();
+}
+
+// ── 종합 대시보드 ───────────────────────────────────────
+// 한 화면에서 야시장 결산을 마무리한다: 핵심 KPI · 운영 상태(마감/재개 · 정산 자료) · 부스 순위 · 학년별 현황 · 인기 메뉴
+function marketStatus(o) {
+  const list = o.booth_sales || [];
+  const open = list.filter((b) => b.open).length;
+  const total = list.length;
+  return {
+    total, open, closed: total - open,
+    isClosed: total > 0 && open === 0,
+    // 마감 시각은 ‘지금 시즌’의 기록이다 — 보관된 시즌을 볼 때는 쓰지 않는다.
+    closedAt: readOnly ? null : (S.market?.closed_at || null),
+    closedBy: readOnly ? '' : (S.market?.closed_by || ''),
+  };
+}
+
+function dashboardSection(o) {
+  const t = o.totals || {};
+  const season = o.season || {};
+  const status = marketStatus(o);
+  const diff = Number(t.diff || 0);
+  const { list, total: revenueTotal } = boothRanking(o.booth_sales);
+  const groups = groupStats(o.participants);
+  const menus = topMenus(o.menu_sales, 10);
+  const people = o.participants || [];
+  const sum = groups.reduce((acc, g) => ({
+    people: acc.people + g.people, charged: acc.charged + g.charged, spent: acc.spent + g.spent,
+    balance: acc.balance + g.balance, orders: acc.orders + g.orders,
+  }), { people: 0, charged: 0, spent: 0, balance: 0, orders: 0 });
+
+  return `<div class="stack">
+    <section class="card dash-status ${status.isClosed ? 'is-closed' : ''}" aria-label="야시장 운영 상태">
+      <div class="card-head">
+        <h2 class="grow">야시장 운영 상태</h2>
+        <span class="badge ${readOnly ? 'soft' : 'green'}">${readOnly ? '보관된 시즌' : '현재 시즌'}</span>
+        <span class="badge ${status.isClosed ? 'coral' : 'green'}">${status.isClosed ? '영업 마감' : (status.total ? '영업 중' : '부스 없음')}</span>
+      </div>
+      <div class="dash-stats">
+        <div class="dstat"><span class="label">열린 부스</span><b class="num">${num(status.open)}<span class="den"> / ${num(status.total)}</span></b></div>
+        <div class="dstat"><span class="label">마감된 부스</span><b class="num">${num(status.closed)}<span class="den"> 곳</span></b></div>
+        <div class="dstat wide"><span class="label">시즌</span><b class="name">${esc(season.name || '')}</b><span class="tiny muted">${esc(seasonRange(season))}</span></div>
+        ${status.isClosed
+          ? `<div class="dstat wide"><span class="label">마감 시각</span><b class="num">${status.closedAt ? esc(when(status.closedAt)) : '기록 없음'}</b><span class="tiny muted">${esc(status.closedBy || '')}</span></div>`
+          : ''}
+      </div>
+
+      <div class="dash-actions">
+        <button type="button" class="btn primary" data-download="report">정산 자료 내려받기</button>
+        ${readOnly
+          ? '<span class="badge soft">보관된 시즌 — 자료만 내려받을 수 있습니다</span>'
+          : (status.isClosed
+            ? '<button type="button" class="btn green" data-market-open="1">영업 재개</button>'
+            : `<button type="button" class="btn danger" data-market-open="0">야시장 마감</button>`)}
+      </div>
+      <p class="tiny muted">${status.isClosed
+        ? '지금은 모든 부스가 마감되어 POS 결제가 막혀 있습니다. 장부(충전·주문·잔액)는 그대로 남아 있고, [영업 재개]로 되돌릴 수 있습니다.'
+        : '[야시장 마감]을 누르면 모든 부스가 주문을 받지 않습니다(POS 결제 차단). 장부는 그대로 남고 언제든 되돌릴 수 있습니다.'}</p>
+    </section>
+
+    <section class="dash-kpis" aria-label="정산 KPI">
+      <div class="kpi cyan"><div class="label">총 충전</div><div class="value num">${won(t.charged)}</div></div>
+      <div class="kpi yellow"><div class="label">총 사용</div><div class="value num">${won(t.spent)}</div></div>
+      <div class="kpi green"><div class="label">남은 잔액 합</div><div class="value num">${won(t.balance)}</div></div>
+      <div class="kpi"><div class="label">결제 주문</div><div class="value num">${num(t.orders)}건</div></div>
+      <div class="kpi"><div class="label">취소 주문</div><div class="value num">${num(t.canceled_orders)}건</div></div>
+      <div class="kpi ${diff === 0 ? 'green' : 'coral'}"><div class="label">정합성 차액</div><div class="value num">${diff === 0 ? '0원' : won(diff)}</div></div>
+    </section>
+
+    <div class="two-col">
+      <section class="card" aria-label="부스별 매출 순위">
+        <div class="card-head"><h2 class="grow">부스별 매출 순위</h2><span class="tiny muted">취소 주문 제외 · 매출 순</span></div>
+        ${list.length ? `<ol class="rank">${list.map((b, i) => `<li class="rank-row">
+          <span class="rank-no">${i + 1}</span>
+          <span class="rank-name"><b>${esc(b.name)}</b>
+            <span class="tiny muted">${num(b.orders)}건 · ${b.open ? '영업 중' : '마감'}</span></span>
+          <span class="rank-amt num">${won(b.revenue)}</span>
+          <span class="rank-share num">${b.share.toFixed(1)}%</span>
+          <progress class="rank-bar" max="${revenueTotal || 1}" value="${b.revenue}" aria-label="${esc(b.name)} 매출 비중 ${b.share.toFixed(1)}%"></progress>
+        </li>`).join('')}</ol>`
+          : '<div class="empty"><b>부스가 없습니다</b>‘부스·메뉴’ 탭에서 부스를 만들면 여기에 매출이 쌓입니다.</div>'}
+        ${list.length ? `<p class="tiny muted">매출 합계 ${won(revenueTotal)}</p>` : ''}
+      </section>
+
+      <section class="card" aria-label="인기 메뉴">
+        <div class="card-head"><h2 class="grow">인기 메뉴 TOP 10</h2><span class="tiny muted">판매 수량 순</span></div>
+        ${menus.length ? `<ol class="rank compact">${menus.map((m, i) => `<li class="rank-row">
+          <span class="rank-no">${i + 1}</span>
+          <span class="rank-name"><b>${esc(m.name)}</b><span class="tiny muted">${esc(m.booth)}</span></span>
+          <span class="rank-amt num">${num(m.qty)}개</span>
+          <span class="rank-share num">${won(m.revenue)}</span>
+          <progress class="rank-bar" max="${menus[0].qty || 1}" value="${m.qty}" aria-label="${esc(m.name)} 판매 ${num(m.qty)}개"></progress>
+        </li>`).join('')}</ol>`
+          : '<div class="empty"><b>아직 판매 기록이 없습니다</b>POS에서 결제가 들어오면 인기 메뉴가 채워집니다.</div>'}
+      </section>
+    </div>
+
+    <section class="card" aria-label="학년·구분별 현황">
+      <div class="card-head"><h2 class="grow">학년·구분별 현황</h2><span class="tiny muted">학생은 학년별, 교사·일반은 따로</span></div>
+      <div class="table-wrap"><table class="dash-table"><thead><tr>
+        <th>구분</th><th class="num">인원</th><th class="num">총 충전</th><th class="num">총 사용</th><th class="num">남은 잔액</th><th class="num">주문</th>
+      </tr></thead><tbody>${groups.length ? groups.map((g) => `<tr>
+        <td><b>${esc(g.label)}</b></td><td class="num">${num(g.people)}</td>
+        <td class="num">${won(g.charged)}</td><td class="num">${won(g.spent)}</td>
+        <td class="num">${won(g.balance)}</td><td class="num">${num(g.orders)}</td>
+      </tr>`).join('') : '<tr><td colspan="6" class="muted">참여자가 없습니다.</td></tr>'}</tbody>
+        <tfoot><tr><td>합계 ${num(people.length)}명</td><td class="num">${num(sum.people)}</td>
+          <td class="num">${won(sum.charged)}</td><td class="num">${won(sum.spent)}</td>
+          <td class="num">${won(sum.balance)}</td><td class="num">${num(sum.orders)}</td></tr></tfoot></table></div>
+    </section>
+
+    <section class="card flat" aria-label="정산 자료">
+      <div class="card-head"><h2 class="grow">정산 자료 (CSV · 엑셀)</h2><span class="tiny muted">모든 주문·충전을 끝까지 모아 담습니다</span></div>
+      <p class="smalltext muted">통합 리포트 한 파일에 <b>정산 요약 · 구분/학년별 집계 · 부스별 매출 · 메뉴별 판매 · 참여자 현황 · 전체 주문 내역 · 전체 충전 내역</b>이 모두 들어갑니다. 엑셀에서 바로 열립니다(UTF-8).</p>
+      <div class="row">
+        <button type="button" class="btn primary" data-download="report">통합 정산 리포트 내려받기</button>
+        ${SETTLEMENT_KINDS.filter((k) => k.key !== 'report')
+          .map((k) => `<button type="button" class="btn small" data-download="${k.key}">${k.label}</button>`).join('')}
+      </div>
+    </section>
+  </div>`;
 }
 
 // 시즌 고르기 상단 줄 — 지난 시즌을 골라 매출·참여자·CSV 를 그대로 본다.
@@ -325,6 +456,66 @@ function exportParticipants() {
   }
   downloadCsv(`별무리-야시장-참여자현황-${String(S.overview?.season?.name || '').replace(/[\\/:*?"<>|\s]+/g, '_')}.csv`, rows);
   toast('CSV 파일을 내려받았습니다.', 'good');
+}
+
+// ── 정산 자료 내려받기 ───────────────────────────────────
+// recent_orders / recent_charges 는 한 번에 100건까지만 주므로 offset 을 끝까지 밀어
+// 그 시즌의 모든 주문·충전을 빠짐없이 모은 뒤 CSV 로 만든다.
+async function downloadSettlement(kind = 'report', btn) {
+  const o = S.overview;
+  if (!o) return;
+  const k = SETTLEMENT_KINDS.some((x) => x.key === kind) ? kind : 'report';
+  const seasonId = readOnly ? o.season.id : null;
+  const needOrders = k === 'report' || k === 'orders';
+  const needCharges = k === 'report' || k === 'charges';
+  const label = btn?.textContent || '';
+  if (btn) { btn.disabled = true; btn.textContent = '불러오는 중…'; }
+  try {
+    const onPage = (n) => { if (btn) btn.textContent = `불러오는 중… ${num(n)}건`; };
+    const [orders, charges] = await Promise.all([
+      needOrders ? fetchAllOrders(api, seasonId, { onPage }) : [],
+      needCharges ? fetchAllCharges(api, seasonId, { onPage }) : [],
+    ]);
+    const at = new Date();
+    downloadCsv(fileName(k, o.season?.name, at), kindRows(k, { overview: o, orders, charges, at }));
+    const parts = [];
+    if (needOrders) parts.push(`주문 ${num(orders.length)}건`);
+    if (needCharges) parts.push(`충전 ${num(charges.length)}건`);
+    toast(`${parts.length ? `${parts.join(' · ')} · ` : ''}CSV 파일을 내려받았습니다.`, 'good');
+  } catch (err) {
+    toast(`정산 자료를 만들지 못했습니다 — ${err.message}`, 'bad');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = label; }
+  }
+}
+
+// ── 야시장 마감 / 영업 재개 ────────────────────────────────
+// 부스 전체의 open 만 바꾼다. 충전·주문·참여자·잔액은 손대지 않는다.
+async function toggleMarket(open, btn) {
+  const o = S.overview;
+  if (!o || readOnly) return;
+  const status = marketStatus(o);
+  const ok = await confirmAction({
+    title: open ? '영업 재개' : '야시장 마감',
+    body: open
+      ? `<p>부스를 다시 열어 <b>POS 결제</b>를 받을 수 있게 합니다.</p>
+         <p class="smalltext muted">마감 전에 이미 닫아 두었던 부스는 그대로 둡니다. 장부는 손대지 않습니다.</p>`
+      : `<p>지금 시즌의 부스 <b>${num(status.open)}곳</b>을 모두 마감합니다.</p>
+         <p class="smalltext muted">학생 화면에는 곧바로 ‘마감’이 뜨고, POS 결제는 서버에서 막힙니다. 충전·주문·잔액 장부는 <b>그대로 남고</b>, [영업 재개]로 언제든 되돌릴 수 있습니다.</p>`,
+    okLabel: open ? '영업 재개' : '전체 부스 마감',
+    danger: !open,
+  });
+  if (!ok) return;
+  await busy(btn, async () => {
+    try {
+      const res = await api.setMarketOpen(open);
+      await refresh();
+      window.dispatchEvent(new CustomEvent('nm:season'));
+      toast(open
+        ? `부스 ${num(res?.changed)}곳을 다시 열었습니다. POS 결제를 받을 수 있습니다.`
+        : `부스 ${num(res?.changed)}곳을 마감했습니다. POS 결제가 막힙니다.`, 'good');
+    } catch (err) { toast(err.message, 'bad'); }
+  });
 }
 
 // 참여자 정보(구분·이름·학년·내 지갑 이메일) 수정 — 관리자만
@@ -522,7 +713,9 @@ function salesSection(o) {
   const hasMoreCharges = moreCharges ?? o.recent_charges.length >= CHARGE_PAGE;
   return `<div class="two-col">
     <section class="card">
-      <div class="card-head"><h2 class="grow">부스별 매출</h2><span class="tiny muted">취소된 주문 제외</span></div>
+      <div class="card-head"><h2 class="grow">부스별 매출</h2><span class="tiny muted">취소된 주문 제외</span>
+        <button type="button" class="btn tiny primary" data-download="report">정산 자료 내려받기</button>
+        <button type="button" class="btn tiny" data-download="booths">매출 CSV</button></div>
       <div class="table-wrap"><table><thead><tr><th>부스</th><th class="num">매출</th><th class="num">주문</th><th class="num">메뉴</th></tr></thead>
         <tbody>${o.booth_sales.map((b) => `<tr><td>${esc(b.name)}${b.open ? '' : ' <span class="badge">마감</span>'}</td>
           <td class="num"><b>${won(b.revenue)}</b></td><td class="num">${num(b.orders)}</td><td class="num">${num(b.menus)}</td></tr>`).join('')}</tbody></table></div>
@@ -534,7 +727,8 @@ function salesSection(o) {
           <td class="num">${num(m.qty)}</td><td class="num">${won(m.revenue)}</td></tr>`).join('')}</tbody></table></div>
     </section>
     <section class="card">
-      <div class="card-head"><h2 class="grow">최근 주문</h2><span class="tiny muted">${readOnly ? '보관된 시즌 — 취소할 수 없습니다' : '취소하면 전액 환불'}</span></div>
+      <div class="card-head"><h2 class="grow">최근 주문</h2><span class="tiny muted">${readOnly ? '보관된 시즌 — 취소할 수 없습니다' : '취소하면 전액 환불'}</span>
+        <button type="button" class="btn tiny" data-download="orders">전체 주문 CSV</button></div>
       ${o.recent_orders.length ? `<div class="table-wrap table-scroll"><table><thead><tr><th>시각</th><th>부스</th><th>사람</th><th class="num">금액</th><th></th></tr></thead>
         <tbody>${o.recent_orders.map((x) => `<tr class="${x.status === 'canceled' ? 'canceled' : ''}">
           <td class="tiny">${when(x.created_at)}</td><td class="tiny">${esc(x.booth)}</td>
@@ -550,7 +744,8 @@ function salesSection(o) {
       </div>` : ''}
     </section>
     <section class="card">
-      <div class="card-head"><h2 class="grow">최근 충전</h2><span class="tiny muted">${readOnly ? '보관된 시즌 — 취소할 수 없습니다' : '잔액이 남아 있을 때만 취소'}</span></div>
+      <div class="card-head"><h2 class="grow">최근 충전</h2><span class="tiny muted">${readOnly ? '보관된 시즌 — 취소할 수 없습니다' : '잔액이 남아 있을 때만 취소'}</span>
+        <button type="button" class="btn tiny" data-download="charges">전체 충전 CSV</button></div>
       ${o.recent_charges.length ? `<div class="table-wrap table-scroll"><table><thead><tr><th>시각</th><th>사람</th><th class="num">금액</th><th></th></tr></thead>
         <tbody>${o.recent_charges.map((c) => `<tr class="${c.status === 'canceled' ? 'canceled' : ''}">
           <td class="tiny">${when(c.created_at)}</td>

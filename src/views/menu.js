@@ -62,6 +62,7 @@ export function render(root) {
   const wallet = S.wallet?.participant;
   const salesMap = new Map((sum?.booths || []).map((b) => [b.id, Number(b.sales)]));
   const openCount = S.board.filter((b) => b.open).length;
+  const allClosed = S.board.length > 0 && openCount === 0;
 
   const walletBlock = wallet
     ? `<section class="card" aria-label="내 잔액">
@@ -108,6 +109,10 @@ export function render(root) {
       </div>
       <div class="hero-art">${stallArt()}</div>
     </section>
+
+    ${allClosed ? `<div class="notice warn" role="status">
+      <b>오늘 야시장 영업이 마감되었습니다.</b> 부스 결제가 끝났고, 남은 잔액은 [내 지갑]에서 확인할 수 있습니다.
+    </div>` : ''}
 
     <section class="kpis" aria-label="오늘의 야시장 요약">
       <div class="kpi cyan"><div class="label">오늘 판매</div><div class="value num">${won(sum?.sales || 0)}</div></div>

@@ -77,6 +77,10 @@ export const api = {
 
   admin: (seasonId = null) => call('admin_overview', { p_season_id: seasonId ?? null }),
 
+  // 야시장 마감 — 지금 시즌의 부스를 한 번에 닫거나(결제 차단) 되돌린다. 장부는 그대로.
+  marketState: () => call('admin_market_state'),
+  setMarketOpen: (open) => call('admin_set_market_open', { p_open: Boolean(open) }),
+
   // 시즌(회차) — 지난 시즌은 조회·CSV만, 새 시즌은 빈 장부로 시작
   seasons: () => call('admin_list_seasons'),
   createSeason: (name, copyMembers = true, copyBooths = false, copyMenus = false) =>

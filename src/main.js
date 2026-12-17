@@ -4,7 +4,7 @@ import './style.css';
 import { applyAppInfo } from './app-info.js';
 import { loginWithGoogle, logout, onUserChange } from './auth.js';
 import {
-  S, hook, loadMe, loadBoard, loadSummary, loadWallet, loadRoster, loadOverview,
+  S, hook, loadMe, loadBoard, loadSummary, loadWallet, loadRoster, loadOverview, loadMarket,
   loadPosRecent, loadChargeRecent, defaultBoothId, canAdmin, canPos, canCharge, canManageMenus,
 } from './app.js';
 import { esc, toast } from './ui.js';
@@ -67,6 +67,21 @@ function renderSeasonChip() {
   chip.textContent = name;
   chip.title = '지금 열려 있는 야시장 시즌';
   chip.hidden = false;
+  renderStatusChip();
+}
+
+// 상단 영업 상태 배지 — 마감이면 누구나 바로 보게 한다(부스 목록은 공개 요약에서).
+function renderStatusChip() {
+  const chip = document.getElementById('status-chip');
+  if (!chip) return;
+  const booths = S.summary?.booths || [];
+  const total = booths.length;
+  if (!total) { chip.hidden = true; return; }
+  const open = booths.filter((b) => b.open).length;
+  chip.className = `badge status-chip ${open === 0 ? 'coral' : 'green'}`;
+  chip.textContent = open === 0 ? '영업 마감' : `영업 중 ${open}/${total}`;
+  chip.title = open === 0 ? '오늘 야시장 영업이 마감되었습니다' : `부스 ${open}곳이 주문을 받고 있습니다`;
+  chip.hidden = false;
 }
 
 function renderView() {
@@ -94,7 +109,7 @@ async function ensure(view, force = false) {
     await loadRoster(force);
     await loadChargeRecent().catch(() => { S.chargeRecent = null; });
   }
-  if (view === 'admin') await loadOverview(force);
+  if (view === 'admin') { await loadOverview(force); await loadMarket(); }
 }
 
 async function go(view, { force = false } = {}) {

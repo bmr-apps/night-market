@@ -46,8 +46,11 @@ function paint() {
   const total = cartTotal();
   const balance = picked?.balance ?? 0;
   const short = total - balance;
+  const allClosed = S.board.length > 0 && S.board.every((b) => !b.open);
 
   rootEl.innerHTML = `<div class="stack">
+    ${allClosed ? `<div class="notice warn" role="status"><b>야시장 영업이 마감되었습니다.</b>
+      지금은 어떤 부스에서도 결제할 수 없습니다. 잔액·주문 내역은 [통계·관리]에서 그대로 볼 수 있습니다.</div>` : ''}
     <section class="card tight">
       <div class="row between">
         <div class="row grow">
